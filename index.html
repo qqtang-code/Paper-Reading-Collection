@@ -151,8 +151,8 @@
       <span class="i18n-en">Paper Reading Collection</span>
     </h1>
     <div class="subtitle">
-      <span class="i18n-zh">每篇论文一个"图文配合"的精读页:全部 Figure / Table 以 300 DPI 高清内嵌于对应讲解段落,配逐点解读、术语速查与编者点评。每篇均提供<strong>中文精读版</strong>与<strong>英文版</strong>(十篇旗舰论文为完整英译,其余六篇为英文速读)。</span>
-      <span class="i18n-en">One illustrated reading page per paper: every figure and table embedded at 300 DPI in the paragraph that discusses it, with point-by-point commentary, a glossary and editorial notes. Every paper ships a <strong>full Chinese deep-read</strong> plus an <strong>English edition</strong> (complete English editions for the ten flagship papers, quick-read editions for the other six).</span>
+      <span class="i18n-zh">每篇论文一个"图文配合"的精读页:全部 Figure / Table 以 300 DPI 高清内嵌于对应讲解段落,配逐点解读、术语速查与编者点评。每篇均提供<strong>中文精读版</strong>与<strong>英文版</strong>(十篇旗舰论文为完整英译,其余七篇为英文速读)。</span>
+      <span class="i18n-en">One illustrated reading page per paper: every figure and table embedded at 300 DPI in the paragraph that discusses it, with point-by-point commentary, a glossary and editorial notes. Every paper ships a <strong>full Chinese deep-read</strong> plus an <strong>English edition</strong> (complete English editions for the ten flagship papers, quick-read editions for the other seven).</span>
     </div>
     <div>
       <span class="pill"><span class="i18n-zh">图文配合</span><span class="i18n-en">Illustrated</span></span>
@@ -163,8 +163,8 @@
       <span class="pill"><span class="i18n-zh">中英双语</span><span class="i18n-en">中文 · English</span></span>
     </div>
     <div class="stats">
-      <div class="s"><span class="i18n-zh">论文 <b>16</b> 篇</span><span class="i18n-en"><b>16</b> papers</span></div>
-      <div class="s"><span class="i18n-zh">图表 <b>138</b> 图 + <b>115</b> 表</span><span class="i18n-en"><b>138</b> figures + <b>115</b> tables</span></div>
+      <div class="s"><span class="i18n-zh">论文 <b>17</b> 篇</span><span class="i18n-en"><b>17</b> papers</span></div>
+      <div class="s"><span class="i18n-zh">图表 <b>169</b> 图 + <b>118</b> 表</span><span class="i18n-en"><b>169</b> figures + <b>118</b> tables</span></div>
       <div class="s"><span class="i18n-zh">分类 <b>3</b> 大类</span><span class="i18n-en"><b>3</b> categories</span></div>
       <div class="s"><span class="i18n-zh">语言 <b>中 / EN</b></span><span class="i18n-en">Languages <b>ZH / EN</b></span></div>
     </div>
@@ -176,12 +176,12 @@
 <section id="matrix">
   <div class="sec-no">How to read the collection</div>
   <h2 class="sec">
-    <span class="i18n-zh">机制对照:16 篇论文的分工图</span>
-    <span class="i18n-en">Mechanism matrix: how the sixteen papers divide the work</span>
+    <span class="i18n-zh">机制对照:17 篇论文的分工图</span>
+    <span class="i18n-en">Mechanism matrix: how the seventeen papers divide the work</span>
   </h2>
   <p class="axis">
-    <span class="i18n-zh">分类只用一个轴——<b>这项工作在「哪一层」把钱省下来</b>:注意力层内部的可见键集合(①–⑨)、模型权重与系统栈(⑩–⑭)、度量而非优化(⑮–⑯)。把「省什么、谁来决定、要不要训练」三件事横向排开,就是下面这张表。</span>
-    <span class="i18n-en">One axis decides the categories — <b>which layer the saving happens in</b>: the visible key set inside the attention layer (①–⑨), the model weights and the system stack (⑩–⑭), or measurement rather than optimization (⑮–⑯). Laying out "what is saved, who decides, does it need training" side by side gives the table below.</span>
+    <span class="i18n-zh">分类只用一个轴——<b>这项工作在「哪一层」把钱省下来</b>:注意力层内部的可见键集合(①–⑨)、模型权重与系统栈(⑩–⑮)、度量而非优化(⑯–⑰)。把「省什么、谁来决定、要不要训练」三件事横向排开,就是下面这张表。</span>
+    <span class="i18n-en">One axis decides the categories — <b>which layer the saving happens in</b>: the visible key set inside the attention layer (①–⑨), the model weights and the system stack (⑩–⑮), or measurement rather than optimization (⑯–⑰). Laying out "what is saved, who decides, does it need training" side by side gives the table below.</span>
   </p>
   <div class="matrix-wrap">
   <table class="matrix">
@@ -310,6 +310,14 @@
       </tr>
       <tr>
         <td class="num">15</td>
+        <td class="pap"><a href="efficient-inference/minimax-m4/">MiniMax-M4</a></td>
+        <td><span class="i18n-zh">长上下文 KV HBM、Attention kernel 低效与不同 batch regime 的固定 serving 开销</span><span class="i18n-en">Long-context KV HBM, inefficient attention kernels, and fixed serving overheads across batch regimes</span></td>
+        <td><span class="i18n-zh">MSA2 shared-KV MQA + 16-token blocks + 两层 lookahead;MFlashKV SSD 预取、AFD 与 persistent megakernel 按负载分工</span><span class="i18n-en">MSA2 shared-KV MQA + 16-token blocks + two-layer lookahead; MFlashKV SSD prefetch, AFD, and persistent megakernels specialize by workload</span></td>
+        <td><span class="i18n-zh">需要(从头稀疏预训练 + 1M QAT + RL)</span><span class="i18n-en">Yes (sparse pre-training from scratch + 1M QAT + RL)</span></td>
+        <td><span class="i18n-zh">2.74T 总参数 / 66B 激活;128×16=2,048 token;FP8 decode kernel 8.00×(不含 indexer/TopK);1,589 tps/chip @ 100 tps/user</span><span class="i18n-en">2.74T total / 66B active parameters; 128×16=2,048 tokens; 8.00× FP8 decode-kernel TFLOP/s (excluding indexer/TopK); 1,589 tps/chip @ 100 tps/user</span></td>
+      </tr>
+      <tr>
+        <td class="num">16</td>
         <td class="pap"><a href="benchmarks/mmlongembed/">MMLongEmbed</a></td>
         <td><span class="i18n-zh">—(度量,不优化)</span><span class="i18n-en">— (measures, does not optimize)</span></td>
         <td><span class="i18n-zh">基准构建:4 任务 / 8 数据集 / 8,460 查询 / 11 模型</span><span class="i18n-en">Benchmark construction: 4 tasks / 8 datasets / 8,460 queries / 11 models</span></td>
@@ -317,7 +325,7 @@
         <td><span class="i18n-zh">现役模型靠表面特征匹配"作弊";细粒度保持随长度衰退</span><span class="i18n-en">Current models "cheat" via surface matching; fine-grained retention decays with length</span></td>
       </tr>
       <tr>
-        <td class="num">16</td>
+        <td class="num">17</td>
         <td class="pap"><a href="benchmarks/longharness/">LongHarness Bench</a></td>
         <td><span class="i18n-zh">—(度量,不优化)</span><span class="i18n-en">— (measures, does not optimize)</span></td>
         <td><span class="i18n-zh">基准构建:4 任务 × 5 模型 × 5 配置,同时测准确率与成本</span><span class="i18n-en">Benchmark construction: 4 tasks × 5 models × 5 configurations, measuring accuracy and cost together</span></td>
@@ -531,8 +539,8 @@
     <span class="i18n-en">⚡ Efficient Inference &amp; Deployment</span>
   </h2>
   <p class="axis">
-    <span class="i18n-zh">在模型权重与系统栈上省算力与显存,按「模型 → 权重 → 系统 → 调度」排列:<b>整篇模型报告的架构与缓存压缩 → 量化精度与定制内核 → 服务系统与部署形态</b>,再加一篇把<b>扩容本身</b>做成省算力手段的架构工作,以及一篇回到<b>系统栈里多卡调度</b>的工作:流水线并行配动态 chunk。</span>
-    <span class="i18n-en">Saving compute and memory in the weights and the system stack, ordered "model → weights → system → scheduling": <b>a full model report on architecture and cache compression → quantization accuracy and custom kernels → the serving system and deployment shape</b>, plus one architecture paper that turns <b>expansion itself</b> into a way to save compute, and one that returns to <b>multi-GPU scheduling in the system stack</b>: pipeline parallelism with dynamic chunking.</span>
+    <span class="i18n-zh">在模型权重与系统栈上省算力与显存,按「模型 → 权重 → 系统 → 调度 → 全栈协同」排列:<b>整篇模型报告的架构与缓存压缩 → 量化精度与定制内核 → 服务系统与部署形态</b>,再加上扩容架构、流水线动态调度,以及 MiniMax-M4 将 <b>Attention、KV 布局、SSD 与 serving kernel</b> 放进同一个数据流设计。</span>
+    <span class="i18n-en">Saving compute and memory in the weights and the system stack, ordered "model → weights → system → scheduling → full-stack co-design": <b>architecture and cache compression → quantization accuracy and custom kernels → serving systems and deployment shapes</b>, followed by expansion architecture, dynamic pipeline scheduling, and MiniMax-M4's unified dataflow across <b>attention, KV layout, SSD, and serving kernels</b>.</span>
   </p>
   <div class="cards">
 
@@ -636,6 +644,26 @@
       </div>
     </div>
 
+    <div class="pcard">
+      <span class="cat"><span class="i18n-zh">MSA2 · Shared-KV MQA · MFlashKV · AFD · Fast MegaEngine · DSpark</span><span class="i18n-en">MSA2 · Shared-KV MQA · MFlashKV · AFD · Fast MegaEngine · DSpark</span></span>
+      <h3>
+        <a class="i18n-zh" href="efficient-inference/minimax-m4/">⑮ MiniMax-M4<br><span style="font-size:14px; font-weight:600; color:var(--muted)">算力约束下的 Attention–Storage–Serving 协同设计</span></a>
+        <a class="i18n-en" href="efficient-inference/minimax-m4/en.html">⑮ MiniMax-M4<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Scaling Model Intelligence Under Compute Constraints</span></a>
+      </h3>
+      <p class="one">
+        <span class="i18n-zh">2.74T 总参数、66B 激活、1M context 的原生多模态 MoE。MSA2 用 <b>128:1 shared-KV MQA</b>、16-token blocks 与两层 lookahead，把稀疏选择同时变成高复用矩阵计算和可调度的 <b>4 KiB KV 页</b>；MFlashKV 提前预取 SSD 历史，AFD 与 Fast MegaEngine 分别面向并发吞吐和小 batch 低延迟。FP8 decode kernel 相对 MSA 为 <b>8.00×</b>（不含 indexer/TopK）；Ascend 950DT 报告 <b>1,589 tps/chip @ 100 tps/user</b>。</span>
+        <span class="i18n-en">A natively multimodal MoE with 2.74T total and 66B active parameters and a 1M-token context. MSA2 combines <b>128:1 shared-KV MQA</b>, 16-token blocks, and two-layer lookahead so sparse selection becomes both reuse-heavy matrix compute and schedulable <b>4 KiB KV pages</b>. MFlashKV prefetches history from SSD, while AFD and Fast MegaEngine target concurrent throughput and small-batch latency respectively. FP8 decode-kernel TFLOP/s reaches <b>8.00×</b> MSA (excluding indexer/TopK); the report claims <b>1,589 tps/chip at 100 tps/user</b> on Ascend 950DT.</span>
+      </p>
+      <div class="meta">
+        <span>2026-12</span><span><span class="i18n-zh">31 图 3 表</span><span class="i18n-en">31 figures · 3 tables</span></span><span>MiniMax Technical Report</span>
+        <span class="i18n-zh">中文精读 + 英文速读</span><span class="i18n-en">ZH deep-read + EN quick-read</span>
+      </div>
+      <div class="go">
+        <a class="i18n-zh" href="efficient-inference/minimax-m4/">开始阅读 →</a>
+        <a class="i18n-en" href="efficient-inference/minimax-m4/en.html">Read in English →</a>
+      </div>
+    </div>
+
   </div>
 </section>
 
@@ -654,8 +682,8 @@
     <div class="pcard">
       <span class="cat"><span class="i18n-zh">多模态 · 嵌入模型 · 长上下文</span><span class="i18n-en">Multimodal · Embeddings · Long Context</span></span>
       <h3>
-        <a class="i18n-zh" href="benchmarks/mmlongembed/">⑮ MMLongEmbed<br><span style="font-size:14px; font-weight:600; color:var(--muted)">长上下文场景下的多模态嵌入模型基准</span></a>
-        <a class="i18n-en" href="benchmarks/mmlongembed/en.html">⑮ MMLongEmbed<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Benchmarking Multimodal Embedding Models in Long-Context Scenarios</span></a>
+        <a class="i18n-zh" href="benchmarks/mmlongembed/">⑯ MMLongEmbed<br><span style="font-size:14px; font-weight:600; color:var(--muted)">长上下文场景下的多模态嵌入模型基准</span></a>
+        <a class="i18n-en" href="benchmarks/mmlongembed/en.html">⑯ MMLongEmbed<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Benchmarking Multimodal Embedding Models in Long-Context Scenarios</span></a>
       </h3>
       <p class="one">
         <span class="i18n-zh">首个专门评测多模态嵌入模型长上下文能力的基准:<b>4 个检索任务、8 个数据集、8,460 个查询、11 个模型</b>。核心发现:现役模型靠表面特征匹配"作弊",细粒度信息保持随长度衰退——"窗口大"≠"读得懂"。</span>
@@ -674,8 +702,8 @@
     <div class="pcard">
       <span class="cat"><span class="i18n-zh">Agent Harness · 长上下文推理 · 准确率–成本权衡</span><span class="i18n-en">Agent Harness · Long-Context Reasoning · Accuracy–Cost Trade-offs</span></span>
       <h3>
-        <a class="i18n-zh" href="benchmarks/longharness/">⑯ LongHarness Bench<br><span style="font-size:14px; font-weight:600; color:var(--muted)">压力测试长上下文推理的语言模型 harness</span></a>
-        <a class="i18n-en" href="benchmarks/longharness/en.html">⑯ LongHarness Bench<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Stress-Testing Language Model Harnesses for Long-Context Reasoning</span></a>
+        <a class="i18n-zh" href="benchmarks/longharness/">⑰ LongHarness Bench<br><span style="font-size:14px; font-weight:600; color:var(--muted)">压力测试长上下文推理的语言模型 harness</span></a>
+        <a class="i18n-en" href="benchmarks/longharness/en.html">⑰ LongHarness Bench<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Stress-Testing Language Model Harnesses for Long-Context Reasoning</span></a>
       </h3>
       <p class="one">
         <span class="i18n-zh">第一个把 <b>harness 本身</b>当评测对象的基准:<b>4 个信息密集任务 × 5 模型 × 5 配置</b>,同时测准确率与成本。最好的配置只到 <b>68%</b>;同等准确率成本可差 <b>12.4 倍</b>;「多推理」既不必要也不充分(RLM 92% 要 $7.23,mini-swe-agent 100% 只要 $0.583)。</span>

@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="MiniMax-M4 English quick read: MSA2 attention, roofline and kernels, MFlashKV, AFD, power-aware inference, Fast MegaEngine, DSpark, and RAR.">
+<meta name="keywords" content="MiniMax-M4, MSA2, sparse attention, MFlashKV, AFD, Fast MegaEngine, DSpark, inference, quick read">
+<meta property="og:type" content="article">
+<meta property="og:title" content="MiniMax-M4 Quick Read · Attention and Inference">
+<meta property="og:description" content="A compact English reading of MiniMax-M4's model-system co-design, with all 31 figures and 3 tables from the report.">
+<meta name="theme-color" content="#2f5bd9">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css" integrity="sha384-5TcZemv2l/9On385z///+d7MSYlvIEw9FuZTIdZ14vJLqWphw7e7ZPuOiCHJcFCP" crossorigin="anonymous">
+<title>MiniMax-M4 Quick Read · Attention and Inference</title>
+<style>
+  :root{
+    --bg:#f6f8fb; --card:#ffffff; --ink:#1b2432; --muted:#5c6675;
+    --accent:#2f5bd9; --accent-soft:#e8edfb; --teal:#0d8a6d; --teal-soft:#e3f4ee;
+    --border:#dde3ec; --th-bg:#eef1f7; --code-bg:#f3f5f9;
+    --topbar-bg:rgba(255,255,255,.85); --shadow:0 2px 14px rgba(16,30,60,.10);
+  }
+  html[data-theme="dark"]{
+    --bg:#0f1420; --card:#171e2d; --ink:#e8ecf4; --muted:#9aa6ba;
+    --accent:#6e95f5; --accent-soft:#1d2a47; --teal:#3dd6ae; --teal-soft:#0f2e26;
+    --border:#26314a; --th-bg:#1c2436; --code-bg:#131a29;
+    --topbar-bg:rgba(15,20,32,.88); --shadow:0 2px 14px rgba(0,0,0,.45);
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0; padding:0; background:var(--bg); color:var(--ink);
+       font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+       line-height:1.85; font-size:16px; transition:background .25s ease,color .25s ease}
+  .wrap{max-width:1180px; margin:0 auto; padding:0 28px}
+  .topbar{position:sticky; top:0; z-index:60; background:var(--topbar-bg);
+          backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+          border-bottom:1px solid var(--border); transition:background .25s ease}
+  .topbar .progress{position:absolute; left:0; bottom:-1px; height:2px; width:100%;
+                    background:var(--accent); transform:scaleX(0); transform-origin:0 50%;
+                    opacity:.9; pointer-events:none}
+  .topbar .inner{max-width:1180px; margin:0 auto; padding:10px 28px; display:flex; align-items:center; gap:14px}
+  .topbar .brand{font-weight:800; font-size:15px; color:var(--ink); text-decoration:none; white-space:nowrap}
+  .topbar .brand span{color:var(--accent)}
+  .topbar .links{display:flex; gap:14px; margin-left:auto; align-items:center}
+  .topbar a.jump{font-size:13px; color:var(--muted); text-decoration:none; white-space:nowrap}
+  .topbar a.jump:hover{color:var(--accent)}
+  .theme-toggle{border:1px solid var(--border); background:var(--card); color:var(--ink);
+                border-radius:8px; padding:4px 10px; font-size:12.5px; cursor:pointer}
+  .theme-toggle:hover{border-color:var(--accent)}
+  .lang-toggle{border:1px solid var(--border); background:var(--card); color:var(--ink);
+               border-radius:8px; padding:4px 10px; font-size:12.5px; cursor:pointer;
+               text-decoration:none; font-weight:700; white-space:nowrap}
+  .lang-toggle:hover{border-color:var(--accent); color:var(--accent)}
+  .topbar .linkbar{display:none}
+  @media (max-width:860px){
+    .topbar a.jump{display:none}
+    .topbar .inner{flex-wrap:wrap; gap:8px 10px; padding:9px 18px 8px}
+    .topbar .links{gap:8px}
+    .topbar .linkbar{display:flex; order:3; width:100%; gap:8px; overflow-x:auto;
+                     scrollbar-width:none; -ms-overflow-style:none; padding:2px 0 3px;
+                     margin:0; -webkit-overflow-scrolling:touch}
+    .topbar .linkbar::-webkit-scrollbar{display:none}
+    .topbar .linkbar a{flex:0 0 auto; font-size:12.5px; color:var(--muted); text-decoration:none;
+                       white-space:nowrap; padding:4px 11px; border:1px solid var(--border);
+                       border-radius:999px; background:var(--card)}
+    .topbar .linkbar a:hover,.topbar .linkbar a:focus-visible{color:var(--accent); border-color:var(--accent)}
+  }
+  header.hero{background:linear-gradient(135deg,#17233f 0%,#2f5bd9 58%,#167f85 100%);
+              color:#fff; padding:60px 0 52px; margin:0}
+  header.hero .kicker{font-size:13px; letter-spacing:.18em; text-transform:uppercase; opacity:.85; font-weight:600}
+  header.hero h1{font-size:33px; line-height:1.35; margin:14px 0 10px; font-weight:800}
+  header.hero .subtitle{font-size:17px; opacity:.92; max-width:930px}
+  header.hero .meta{margin-top:22px; font-size:13.5px; opacity:.9; display:flex; flex-wrap:wrap; gap:8px 22px}
+  header.hero .meta a{color:#d7e5ff; text-decoration:none}
+  .pill{display:inline-block; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.28);
+        padding:2px 12px; border-radius:999px; font-size:12.5px; margin:0 6px 6px 0}
+  .toc{background:var(--card); border:1px solid var(--border); border-radius:12px;
+       padding:22px 28px; margin:36px auto; max-width:940px}
+  .toc ol{margin:0; padding-left:22px; columns:2; column-gap:40px}
+  .toc li{margin:4px 0; font-size:14.5px}
+  .toc a{color:var(--accent); text-decoration:none}
+  section{margin:56px 0}
+  h2.sec{font-size:26px; font-weight:800; margin:0 0 6px; padding-bottom:10px; border-bottom:3px solid var(--accent); display:inline-block}
+  .sec-no{font-size:13px; color:var(--accent); font-weight:700; letter-spacing:.14em; text-transform:uppercase; margin-bottom:4px}
+  h3{font-size:19px; margin:32px 0 10px; font-weight:700}
+  h4{font-size:16.5px; margin:22px 0 8px; font-weight:700}
+  p{margin:10px 0}
+  .lead{font-size:17px; color:#38404f}
+  html[data-theme="dark"] .lead{color:#c6cedd}
+  strong{font-weight:700}
+  .muted{color:var(--muted)}
+  abbr[title]{text-decoration:underline dotted; cursor:help; text-decoration-color:var(--accent)}
+  .note{background:var(--accent-soft); border-left:4px solid var(--accent);
+        border-radius:0 10px 10px 0; padding:13px 20px; margin:16px 0; font-size:15px}
+  .takeaway{background:var(--teal-soft); border-left:4px solid var(--teal);
+            border-radius:0 10px 10px 0; padding:13px 20px; margin:16px 0; font-size:15px}
+  .kv{display:grid; grid-template-columns:repeat(auto-fit,minmax(205px,1fr)); gap:14px; margin:18px 0}
+  .kv .item{background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px 18px}
+  .kv .k{font-size:12.5px; color:var(--muted); font-weight:600; letter-spacing:.04em}
+  .kv .v{font-size:16.5px; font-weight:700; margin-top:2px}
+  .kv .v small{font-weight:400; color:var(--muted); font-size:12.5px; display:block}
+  .math{background:var(--code-bg); border:1px solid var(--border); border-radius:10px;
+        padding:14px 22px; margin:14px auto; max-width:880px; text-align:center; overflow-x:auto}
+  .math .katex-display{margin:0}
+  .math>.katex{font-size:1.06rem}
+  p .katex, li .katex{font-size:1em}
+  figure.fig{margin:20px 0 8px; padding:0}
+  figure.fig img{display:block; margin:0 auto; max-width:100%; height:auto;
+                 border:1px solid var(--border); border-radius:8px; background:#fff; cursor:zoom-in}
+  figure.fig figcaption{margin:0; padding:9px 2px 0; border-top:1px solid var(--border);
+                        font-size:13px; line-height:1.72; color:var(--muted)}
+  figure.fig figcaption b{color:var(--ink); font-weight:600}
+  figure.fig figcaption .zh,figure.fig figcaption .ex{display:block; margin-top:5px; color:#333c4b; font-size:14px}
+  html[data-theme="dark"] figure.fig figcaption .zh,html[data-theme="dark"] figure.fig figcaption .ex{color:#cdd5e3}
+  figure.fig figcaption .pgref{display:block; margin-top:6px; font-size:11.5px; color:var(--muted); opacity:.8}
+  .zoom-hint{font-size:12px; color:var(--muted); text-align:center; margin:4px 0 0; opacity:.85}
+  .lightbox{position:fixed; inset:0; z-index:200; background:rgba(5,10,23,.92);
+            display:none; align-items:center; justify-content:center; flex-direction:column; padding:20px}
+  .lightbox.open{display:flex}
+  .lightbox img{max-width:96vw; max-height:86vh; object-fit:contain; border-radius:6px; background:#fff}
+  .lightbox .lb-cap{color:#dfe6f5; font-size:13.5px; margin-top:14px; max-width:900px; text-align:center}
+  .lightbox .lb-close{position:absolute; top:18px; right:28px; color:#fff; font-size:34px; line-height:1;
+                      cursor:pointer; opacity:.8; background:none; border:none}
+  .lightbox .lb-close:hover{opacity:1}
+  table.data{border-collapse:collapse; margin:0 auto; font-size:13.5px; line-height:1.5; background:var(--card); width:100%}
+  table.data caption{caption-side:top; text-align:left; font-weight:700; font-size:14px; padding:10px 4px; color:var(--ink)}
+  table.data th{background:var(--th-bg); border:1px solid var(--border); padding:7px 11px; font-weight:700; white-space:nowrap}
+  table.data td{border:1px solid var(--border); padding:6px 11px; text-align:center; white-space:nowrap}
+  table.data td:first-child, table.data th:first-child{text-align:left}
+  table.data.wrap td{white-space:normal; text-align:left; vertical-align:top}
+  table.data.wrap th{white-space:normal}
+  table.data.wrap td:first-child{font-weight:600}
+  table.data tr.hl td{background:#eef3ff; font-weight:700}
+  html[data-theme="dark"] table.data tr.hl td{background:#23304f}
+  table.data tbody tr:nth-child(even):not(.hl) td{background:#fafbfd}
+  html[data-theme="dark"] table.data tbody tr:nth-child(even):not(.hl) td{background:#141b29}
+  .tbl-wrap{overflow-x:auto; margin:14px 0; border-radius:10px}
+  .tbl-wrap .data{border:1px solid var(--border)}
+  .tbl-note{font-size:13.5px; color:var(--muted); margin:8px 0 14px; text-align:center}
+  ul.tight{margin:8px 0; padding-left:22px}
+  ul.tight li{margin:5px 0}
+  .back-top{position:fixed; right:26px; bottom:30px; z-index:90; width:44px; height:44px; border-radius:50%;
+            background:var(--accent); color:#fff; border:none; font-size:20px; cursor:pointer;
+            box-shadow:var(--shadow); display:none}
+  .back-top.show{display:block}
+  .back-top:hover{filter:brightness(1.1)}
+  footer{margin-top:70px; padding:34px 0 50px; border-top:1px solid var(--border);
+         color:var(--muted); font-size:13.5px; text-align:center}
+  @media print{
+    .topbar,.back-top,.theme-toggle,.lang-toggle,.lightbox,.topbar .progress,.topbar .linkbar{display:none!important}
+    body{background:#fff; color:#000}
+    figure.fig{break-inside:avoid}
+    .tbl-wrap{break-inside:avoid}
+    a{color:#000; text-decoration:none}
+  }
+  @media (max-width:760px){
+    body{font-size:15px}
+    header.hero h1{font-size:25px}
+    .toc ol{columns:1}
+    .math{font-size:14px}
+    .wrap{padding:0 18px}
+  }
+</style>
+</head>
+<body>
+<nav class="topbar">
+  <div class="inner">
+    <a class="brand" href="#top">MiniMax-M4<span>·Quick Read</span></a>
+    <div class="links">
+      <a class="jump" href="#s1">Overview</a>
+      <a class="jump" href="#s2">Attention</a>
+      <a class="jump" href="#s3">Kernel</a>
+      <a class="jump" href="#s4">Inference</a>
+      <a class="jump" href="#s5">Training</a>
+      <a class="jump" href="#s6">RL</a>
+      <a class="jump" href="#s7">Evaluation</a>
+      <a class="jump" href="#s8">Assessment</a>
+      <a class="jump" href="#s9">Glossary</a>
+      <a class="lang-toggle" href="index.html" title="阅读中文版" onclick="try{localStorage.setItem('pr-lang','zh')}catch(e){}">中文</a>
+      <button class="theme-toggle" aria-label="Toggle dark or light mode" title="Toggle dark or light mode">Theme</button>
+    </div>
+    <div class="linkbar" aria-label="Section navigation">
+      <a href="#s1">Overview</a><a href="#s2">Attention</a><a href="#s3">Kernel</a>
+      <a href="#s4">Inference</a><a href="#s5">Training</a><a href="#s6">RL</a>
+      <a href="#s7">Evaluation</a><a href="#s8">Assessment</a><a href="#s9">Glossary</a>
+    </div>
+  </div>
+  <div class="progress" id="readProgress" aria-hidden="true"></div>
+</nav>
+<header class="hero" id="top">
+  <div class="wrap">
+    <div class="kicker">Paper Reading Notes · Technical Report 2026 · English Quick Read</div>
+    <h1>MiniMax-M4: Scaling Model Intelligence<br>Under Compute Constraints</h1>
+    <div class="subtitle">A focused reading of MSA2 and the inference stack: how sparse selection becomes smaller KV, higher arithmetic intensity, schedulable SSD prefetch, and regime-specific decoding systems.</div>
+    <div class="meta">
+      <span>Authors: MiniMax</span>
+      <span>Source: MiniMax-M4 Technical Report · 78 pages</span>
+      <span>Collection: <a href="../../index.html">Paper Reading Collection</a></span>
+      <span>Focus: §2.1, §3.1, §3.3, and supporting appendices</span>
+    </div>
+    <div style="margin-top:18px"><span class="pill">MSA2</span><span class="pill">Shared-KV MQA</span><span class="pill">MFlashKV</span><span class="pill">AFD</span><span class="pill">Fast MegaEngine</span><span class="pill">DSpark</span><span class="pill">1M Context</span></div>
+  </div>
+</header>
+<div class="wrap">
+<nav class="toc">
+  <h2>Reading map</h2>
+  <ol>
+    <li><a href="#s1">Overview: what is actually optimized</a></li>
+    <li><a href="#s2">MSA2: selection, compression, lookahead</a></li>
+    <li><a href="#s3">Roofline and kernels: making sparsity fast</a></li>
+    <li><a href="#s4">Inference: SSD, AFD, power, megakernel</a></li>
+    <li><a href="#s5">Multimodality, optimizer, long-context training</a></li>
+    <li><a href="#s6">Post-training and the RL system</a></li>
+    <li><a href="#s7">Benchmarks and real-world artifacts</a></li>
+    <li><a href="#s8">Assessment, lineage, evidence gaps</a></li>
+    <li><a href="#s9">Glossary</a></li>
+  </ol>
+</nav>
+
+<section id="s1">
+  <div class="sec-no">01 · Overview</div>
+  <h2 class="sec">What the report actually optimizes</h2>
+  <p class="lead">MiniMax-M4 is a natively multimodal <abbr title="Mixture of Experts">MoE</abbr> model with <strong>2.74T total parameters, 66B activated parameters, and a 1M-token context</strong>. Its central contribution is not sparse attention alone, but a closed loop: <strong>the architecture defines cacheable and schedulable data units, kernels make those units efficient, and serving overlaps the resulting compute, communication, and storage.</strong></p>
+  <div class="kv">
+    <div class="item"><div class="k">Model scale</div><div class="v">2.74T / 66B<small>total / activated per token</small></div></div>
+    <div class="item"><div class="k">Backbone</div><div class="v">68 layers · hidden 7,168<small>MSA2 in every attention layer</small></div></div>
+    <div class="item"><div class="k">Main attention</div><div class="v">128 Q heads · 1 KV head<small>key 256 dimensions; value 192</small></div></div>
+    <div class="item"><div class="k">Long-context selection</div><div class="v">128 × 16 = 2,048<small>blocks per query × tokens per block</small></div></div>
+    <div class="item"><div class="k">Reported serving result</div><div class="v">1,589 tps/chip<small>Ascend 950DT at 100 tps/user</small></div></div>
+  </div>
+  <p>Figure 1 joins capability to serving efficiency. The important hardware comparison is not that the Ascend chip has higher peak specifications: the report lists only <strong>0.50× GB300 HBM capacity/bandwidth, 0.20× FP8 peak, and 0.13× FP4 peak</strong> for 950DT. M4 nevertheless reports 1,589 tokens/s/chip in the stated serving configuration, supporting the narrower claim that model-system co-design can offset hardware-specification gaps.</p>
+  <figure class="fig">
+    <img src="figs/fig1.png" alt="MiniMax-M4 agentic benchmark results and serving efficiency on Ascend 950DT">
+    <figcaption>
+      <b>Figure 1:</b> Overview of MiniMax-M4 agentic performance and serving efficiency. (a) M4 sets a new open-weight state of the art across six core agentic benchmarks, closely approaching frontier proprietary models and surpassing them in certain domains. (b) Our architecture enables the 2.7T M4 on Huawei Ascend 950DT to match smaller peer models on NVIDIA’s flagship GPUs. With 0.50× GB300’s HBM capacity/bandwidth and 0.13× its FP4 peak computation (inset), M4 reaches 1,589 tps/chip at 100 tps/user, matching GB300 peers and beating all GB200 baselines².
+      <span class="ex">[organized] The left panel is the authors' capability summary; the right reports per-user speed and aggregate throughput for one serving setup. NVIDIA GB200/GB300 comparators come from SemiAnalysis InferenceX. This is not a controlled same-hardware ablation and does not isolate the speedup due to any single attention technique.</span>
+          <span class="pgref">Report p.1</span>
+    </figcaption>
+  </figure>
+  <p class="zoom-hint">Click any exhibit to open the 300 DPI image; click the backdrop or press Esc to close.</p>
+  <div class="note"><b>Reading conventions:</b> Numbers are reported as stated in the paper. Content aggregated or reorganized from the paper is marked <b>[organized]</b>; arithmetic, unit conversions, and theoretical derivations are marked <b>[estimated]</b>. Self-reported results are not independent reproductions by this page. In the TopK candidate-count convention, 1M means \(2^{20}\) tokens; decimal storage units are identified separately. Figure 6 reports effective kernel TFLOP/s, whereas Figure 1 reports end-to-end serving tokens/s; these are not interchangeable.</div>
+  <div class="tbl-wrap">
+  <table class="data wrap">
+    <caption>Core claims and their evidence boundaries [organized]</caption>
+    <thead><tr><th>Claim</th><th>Evidence in the report</th><th>What it does not establish</th></tr></thead>
+    <tbody>
+      <tr><td>MSA2's core kernel is more efficient</td><td>Against MSA: BF16 forward 3.98×, backward 1.54×; FP8 prefill 4.48×, decode 8.00×</td><td>Indexer and TopK are excluded; these are not full-layer or full-model speedups</td></tr>
+      <tr><td>Cold history can reside on SSD</td><td>Two-layer lookahead exposes actual block choices early; GPU asynchronous I/O overlaps compute</td><td>It does not guarantee latency independence from SSD speed, hit rate, or queueing</td></tr>
+      <tr><td>Different concurrency regimes need different systems</td><td>Fast MegaEngine targets small batches; AFD targets concurrent decode off supernodes</td><td>Their resource ratios and gains cannot simply be added together</td></tr>
+      <tr><td>Capability and efficiency improve together</td><td>Standard benchmarks, real tasks, and Figure 1 serving results</td><td>Table 2 uses Max effort and mixed protocols, not equal-token, equal-latency, or equal-cost comparisons</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="s2">
+  <div class="sec-no">02 · Attention Mechanism</div>
+  <h2 class="sec">MSA2: select cheaply, attend exactly, choose early</h2>
+  <p class="lead"><abbr title="MiniMax Sparse Attention 2">MSA2</abbr> (Lai et al., 2026b) retains the two-branch design of MSA (Lai et al., 2026a): <strong>an Index Branch uses cheap representations to choose blocks, while the Main Branch applies exact softmax attention to the selected original tokens.</strong> Sparsity restricts the attention read set; it does not replace softmax with a linear approximation.</p>
+  <figure class="fig">
+    <img src="figs/fig3.png" alt="M4 MSA2 and MoE architecture with shared KV, rotation-free values, compressed indexer, and two-layer lookahead">
+    <figcaption>
+      <b>Figure 3:</b> Overview of M4 architecture. Text embeddings and MiniMax ViT features are processed by stacked MSA2 and MoE layers. For 𝑛≥2, the Main Branch performs sparse attention on 𝑥𝑛, while the lookahead Index Branch uses 𝑥′ 𝑛−2, compresses index keys by 4×, and selects top-𝑘 attention blocks. The MoE router combines shared and routed experts, routing each text token to its selected experts and applying block-wise expert-choice routing to visual tokens.
+      <span class="ex">[organized] Left: the dashed inter-layer path sends the post-attention, pre-MoE residual of layer \(n-2\) to the indexer of layer \(n\). Center: 128 query heads share one KV vector; only the first 64 key dimensions use RoPE, and the value uses the 192 non-rotated dimensions. Right: four index keys compress to one before TopK over 16-token blocks. The MoE uses token-choice routing for text and block-wise expert-choice for vision.</span>
+          <span class="pgref">Report p.5</span>
+    </figcaption>
+  </figure>
+  <h3>2.1 The configuration in concrete tensor terms</h3>
+  <div class="tbl-wrap">
+  <table class="data wrap">
+    <caption>MSA2 configuration and its systems meaning [organized]</caption>
+    <thead><tr><th>Component</th><th>Reported configuration</th><th>Why it matters</th></tr></thead>
+    <tbody>
+      <tr><td>Backbone</td><td>68 layers, hidden size 7,168; first four FFNs dense</td><td>Every attention layer uses MSA2; the remaining FFNs are MoE</td></tr>
+      <tr><td>Main Branch</td><td>\(H_q=128\), \(H_{kv}=1\), \(d_k=256\), \(d_v=192\)</td><td>All query heads reuse one KV read and one block selection</td></tr>
+      <tr><td>Sparse set</td><td>\(B_k=16\), \(k=128\), budget \(T=kB_k=2,048\)</td><td>Fine selection remains decoupled from large compute tiles and 4 KiB KV pages</td></tr>
+      <tr><td>Index Branch</td><td>16 index query heads, one index key head, \(d_I=128\)</td><td>Each index head is trained against a group of eight main query heads</td></tr>
+      <tr><td>Lookahead</td><td>\(m=2\); the first two layers select from current-layer input</td><td>Two MoE stages and one attention stage become available to hide indexing and prefetch</td></tr>
+      <tr><td>MoE</td><td>384 routed experts, top-4, plus one shared expert; FFN intermediate 5,120</td><td>Serving must reconcile small attention batches with large expert batches</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <h3>2.2 Shared-KV MQA and a rotation-free value</h3>
+  <p>Each token and layer caches one shared vector \(\mathbf c_j\in\mathbb R^{256}\). The first \(d_R=64\) dimensions are rotated for the key; the remaining 192 are not. The value is exactly the non-rotated suffix:</p>
+  <div class="math">$$
+  \mathbf c_j=[\mathbf c_j^R;\mathbf c_j^N],\qquad
+  \mathbf k_j=[R_j\mathbf c_j^R;\mathbf c_j^N],\qquad
+  \mathbf v_j=\mathbf c_j^N\in\mathbb R^{192}.
+  $$</div>
+  <p>One vector therefore serves both key and value, while 128 query heads reuse each KV fetch. The report claims a <strong>4× smaller per-token KV footprint than MSA</strong> and over an order-of-magnitude improvement in kernel arithmetic intensity. Reusing the fully rotated key as the value would instead leak absolute position into the output. DeepSeek-V4 (DeepSeek-AI, 2026a) cancels this with VO-RoPE, but M4 argues that BF16/FP8 rounding between rotation and inverse rotation is irreversible, especially at \(j=i\). MSA2 removes the inverse rotation by construction.</p>
+  <h3>2.3 Fine blocks without giving up exact attention</h3>
+  <p>The Index Branch chooses 128 blocks shared by all 128 main query heads; the Main Branch then computes exact softmax over those tokens:</p>
+  <div class="math">$$
+  \mathbf o_{h,i}=\sum_{j\in S_i}
+  \operatorname{softmax}_{j\in S_i}\!\left(\frac{\langle\mathbf q_{h,i},\mathbf k_j\rangle}{\sqrt{256}}\right)\mathbf v_j,
+  \qquad |S_i|=128\times16=2,048.
+  $$</div>
+  <p>The sink block and local blocks are mandatory. MSA used \(B_k=128,k=16\), also covering 2,048 tokens; MSA2's \(B_k=16,k=128\) makes selection <strong>8× finer</strong>. At 1M context there are \(2^{20}/16=65,536\) candidate blocks, so the Main Branch nominally reads about <strong>0.2%</strong> of history [estimated]. A 16-token block still provides contiguous I/O and avoids the candidate-count, block-ID, and scatter costs of token-level selection.</p>
+  <h3>2.4 Compress only the index, never the main KV</h3>
+  <p>To keep scoring itself from scanning every full key, MSA2 learns a weighted compression of each consecutive group of four index keys within a document (DeepSeek-AI, 2026a; Qiu et al., 2026):</p>
+  <div class="math">$$
+  \bar{\mathbf k}^{I}_{W}=\sum_{j\in W}w_j\mathbf k^I_j,\qquad
+  w_j=\frac{\exp(\hat{\mathbf q}^{\top}\mathbf k^I_j/\sqrt{128})}
+  {\sum_{t\in W}\exp(\hat{\mathbf q}^{\top}\mathbf k^I_t/\sqrt{128})}.
+  $$</div>
+  <p>A block score is the maximum scaled dot product between 16 index heads and the block's four compressed windows. Inference scoring needs matrix multiplication and max reduction, not exponentials. Training detaches the Index Branch from the backbone and uses a KL loss against the mean attention distribution of each corresponding group of eight main heads over selected tokens.</p>
+  <div class="note"><b>The shared-selection trade-off:</b> A common block set for 128 main heads reduces indexing, TopK, and KV I/O, but constrains head-specific retrieval. Sixteen index heads and max scoring preserve some diversity; the report does not provide a quality ablation of shared versus per-head block selection.</div>
+  <h3>2.5 Lookahead turns future selection into a schedulable task</h3>
+  <div class="math">$$
+  \mathbf x_n^I=
+  \begin{cases}
+  \operatorname{RMSNorm}_n(\mathbf x'_{n-2}), &amp; n\geq 2,\\
+  \operatorname{RMSNorm}_n(\mathbf x_n), &amp; n&lt;2.
+  \end{cases}
+  $$</div>
+  <p>For layer \(n\), indexer parameters belong to layer \(n\), but their input is the post-attention, pre-MoE state of layer \(n-2\). The Main Branch still consumes \(\mathbf x_n\). This computes <strong>future block IDs, not future attention outputs</strong>. Indexing, block-ID transfer, and KV prefetch can consequently finish before layer \(n\) begins—the dependency relaxation used by both MFlashKV and Fast MegaEngine.</p>
+  <h3>2.6 What a 1M-token history implies</h3>
+  <p>The report gives layout and precision but not a consolidated memory ledger. The following quantities are <strong>[estimated]</strong> from its configuration, not measured HBM occupancy.</p>
+  <div class="tbl-wrap">
+  <table class="data wrap">
+    <caption>KV and index scale derived from the reported configuration [estimated]</caption>
+    <thead><tr><th>Quantity</th><th>Derivation</th><th>Result and boundary</th></tr></thead>
+    <tbody>
+      <tr><td>Main KV per token per layer</td><td>256 shared dimensions × one FP8 byte</td><td><strong>256 B</strong>; the value reuses 192 dimensions of the same vector</td></tr>
+      <tr><td>One KV block</td><td>16 tokens × 256 B</td><td><strong>4,096 B = 4 KiB</strong>, matching the report's SSD-page alignment</td></tr>
+      <tr><td>1M-token main history</td><td>256 B × 68 layers × \(2^{20}\) tokens</td><td><strong>17 GiB per sequence</strong>; \(10^6\) tokens would instead give 17.408 GB</td></tr>
+      <tr><td>Compressed index per token per layer</td><td>128 dimensions × 0.5 FP4 byte ÷ 4× compression</td><td><strong>16 B</strong>, conditional on FP4 index-key storage</td></tr>
+      <tr><td>1M-token compressed index</td><td>16 B × 68 layers × \(2^{20}\) tokens</td><td><strong>About 1.06 GiB per sequence</strong>, excluding scales, metadata, and padding</td></tr>
+      <tr><td>Selected KV on an all-miss query</td><td>128 blocks × 4 KiB per layer</td><td><strong>512 KiB per layer</strong>; 34 MiB across 68 layers is a read upper bound, not resident HBM</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="tbl-note">Excluded: quantization scales, allocator metadata, pinned sink/local blocks, cached replicas, scheduling headroom, and replication. Actual serving occupancy depends on the MFlashKV implementation.</p>
+  <div class="takeaway"><b>Mechanism summary [organized]:</b> MSA2 separates retaining the complete history from reading a small working set. SSD holds full main KV, HBM holds compact indices and hot state, and lookahead identifies the next 4 KiB pages. Sparse attention therefore becomes a memory-hierarchy and storage-scheduling design, not merely a FLOP reduction.</div>
+</section>
+
+<section id="s3">
+  <div class="sec-no">03 · Kernel &amp; Roofline</div>
+  <h2 class="sec">Why fewer selected tokens are not automatically faster</h2>
+  <p class="lead">Sparse attention can lose its theoretical advantage through low KV reuse, underfilled matrix tiles, masking, and padding. MSA2's head ratio, head dimension, shared KV, and block size are chosen jointly for the mathematics and the hardware.</p>
+  <h3>3.1 Roofline: one KV fetch feeds 128 query heads</h3>
+  <p>Let \(T=kB_k\) and \(G=H_q/H_{kv}\). The two attention matrix multiplications perform \(F_{\mathrm{MMA}}=2H_qNT(d_k+d_v)\) effective FLOPs. When selected-KV reads dominate, the approximate arithmetic intensity is:</p>
+  <div class="math">$$
+  \frac{F_{\mathrm{MMA}}}{IO}\approx\frac{2G(d_k+d_v)}{s_{KV}}.
+  $$</div>
+  <p>Packing 128 query heads along the score-matrix row dimension lets them share each KV block and fill the matrix unit. With FP8 shared KV, \(s_{KV}=256\) B per selected token, giving the following <strong>[estimated]</strong> kernel-only ratio:</p>
+  <div class="math">$$
+  \frac{F_{\mathrm{MMA}}}{IO_{KV}}\approx
+  \frac{2\times128\times(256+192)}{256}
+  =448\ \mathrm{FLOPs/byte}.
+  $$</div>
+  <p>This is not a measured full-layer intensity: it omits query/output traffic, indexer, TopK, softmax, and cross-query deduplication. It explains why large \(G\) moves attention toward compute-efficient matrix operation. At the full 2,048-token budget, one query and layer performs about \(2\times128\times2048\times448\approx235\) MFLOP [estimated].</p>
+  <h3>3.2 Head size, traversal order, and gradient traffic</h3>
+  <p>A 256-dimensional key and 192-dimensional value amortize each softmax exponential over \(2(d_k+d_v)=896\) FLOPs/exp. Larger heads therefore help when faster matrix units expose the special-function unit, although they also increase backward on-chip state and accumulators.</p>
+  <ul class="tight">
+    <li><strong>Q-outer / KV-inner:</strong> reuses \(Q,dO\) and accumulates \(dQ\) on chip, but different queries need global atomics for shared-KV gradients.</li>
+    <li><strong>KV-outer / Q-inner:</strong> reuses KV and its gradients within a block, but repeated \(Q,dO\) reads and global \(dQ\) accumulation grow as \(1/B_k\).</li>
+  </ul>
+  <p>The report's inner-operand model gives a repeated-read ratio of \(G/B_k=128/16=8\), motivating Q-outer traversal and gathering 16-token logical blocks into larger compute tiles. Shared KV also merges \(dK,dV\) on chip before one shared-gradient write. The remaining atomic-traffic fraction is \(256/(256+192)=4/7\), a <strong>42.9% reduction in that component</strong> [estimated], not in total backward traffic.</p>
+  <p>TopK is hardware-co-designed as well. Four-times key compression reduces indexer GEMM and cache costs but leaves all 65,536 block candidates at 1M context. An order-preserving 16-bit score encoding and a 16-bit block ID form one 32-bit key, enabling native comparisons and subgroup reductions; 16 bits exactly cover the candidate IDs.</p>
+  <figure class="fig">
+    <img src="figs/fig6.png" alt="Relative sparse-attention kernel throughput for QSA, GLM DSA, DeepSeek V4 CSA, MSA, and MSA2">
+    <figcaption>
+      <b>Figure 6:</b> Relative sparse attention kernel TFLOP/s for QSA, GLM DSA, DeepSeek-V4-Pro Compressed Sparse Attention (CSA), MSA, and MSA2 (MSA = 1×). Left: BF16 training. Right: FP8 prefill and decode.
+      <span class="ex">[organized] Against MSA, MSA2 reports effective kernel throughput of 3.98× for BF16 forward, 1.54× for BF16 backward, 4.48× for FP8 prefill, and 8.00× for FP8 decode. Each method retains its native head configuration. Timing covers only the attention kernel and explicitly excludes the indexer and TopK; these are not full MSA2-module or serving speedups.</span>
+          <span class="pgref">Report p.12</span>
+    </figcaption>
+  </figure>
+  <h3>3.3 Quantization and training communication follow the same design</h3>
+  <p>Quantization-aware training begins with 1M-token mid-training and continues through SFT and RL. Routed-expert linears use block-scaled FP4; sparse attention uses FP8 E4M3 QKV without block scaling; index queries and keys use block-scaled FP4 but are scored in BF16 after dequantization. Training therefore sees the same index-quantization errors as deployment. Value-gradient replay reconstructs probability operands to match FP8 forward rounding, related to Attn-QAT (Zhang et al., 2026a). YaRN (Peng et al., 2024) rescales shared rotary frequencies across 24K, 192K, and 1M stages; attention temperature scaling is omitted because the selected-token budget stays fixed.</p>
+  <p>MagiSparse builds on MagiAttention (Tao and Huang, 2025), balancing the indexer–sparse–KL dependency graph under context parallelism without token padding. Independent stages in the two branches create windows for communication overlap.</p>
+  <figure class="fig">
+    <img src="figs/fig9.png" alt="Communication and computation overlap in MSA2 forward and backward passes">
+    <figcaption>
+      <b>Figure 9:</b> Communication–computation overlap within MSA2 in the forward and backward passes.
+      <span class="ex">[organized] In forward, index-K exchange overlaps main Q/K/V projection, while main-KV exchange overlaps index scoring and TopK. In backward, history exchange or gradient reduction on one branch overlaps reverse computation on the other. Communication is hidden behind independent work, not eliminated.</span>
+          <span class="pgref">Report p.17</span>
+    </figcaption>
+  </figure>
+  <p>In combined-1F1B, indexer KL backward depends on forward tensors and saved statistics, not on downstream attention gradients. KL backward prefetch moves K/KV exchange under MLP forward and sparse replay plus KL backward under MoE dispatch-backward.</p>
+  <figure class="fig">
+    <img src="figs/fig10.png" alt="Combined 1F1B schedules before and after KL backward prefetch">
+    <figcaption>
+      <b>Figure 10:</b> KL backward prefetch enables computation–communication overlap in 1F1B scheduling; timings are schematic, and dashed boxes mark exposed waits.
+      <span class="ex">[organized] The upper schedule exposes KV waits and MoE dependencies; the lower schedule moves eligible recomputation, KV exchange, and KL backward earlier. Timings are schematic, and the figure provides no standalone speedup percentage.</span>
+          <span class="pgref">Report p.18</span>
+    </figcaption>
+  </figure>
+  <div class="takeaway"><b>Kernel takeaway [organized]:</b> Fine-grained logical blocks do not require fine-grained compute tiles. Shared KV changes both storage and backward gradients, while the indexer's GEMM, TopK, and communication are first-class roofline and scheduling costs.</div>
+</section>
+
+<section id="s4">
+  <div class="sec-no">04 · Inference Systems</div>
+  <h2 class="sec">One architecture, several serving regimes</h2>
+  <p class="lead">The report does not force every deployment into one engine: supernodes shorten the critical path, MFlashKV extends the KV hierarchy, <abbr title="Attention–FFN Disaggregation">AFD</abbr> aggregates concurrent decode off supernodes, Fast MegaEngine removes small-batch fixed costs, and sustained prefill must respect a shared power limit.</p>
+  <h3>4.1 Supernode critical-path optimizations</h3>
+  <div class="tbl-wrap">
+  <table class="data wrap">
+    <caption>Kernel and deployment optimizations on Zhenwu M890 and Ascend 950DT [organized]</caption>
+    <thead><tr><th>Optimization</th><th>Mechanism</th><th>Reported effect</th></tr></thead>
+    <tbody>
+      <tr><td>Speculative online softmax</td><td>TopK emits blocks in descending indexer-score order; skip per-block max reduction and rescaling unless a new maximum triggers the exact fallback</td><td>About <strong>10% faster MSA2 kernel</strong></td></tr>
+      <tr><td>Dedicated two-layer lookahead indexer</td><td>Place the indexer on a separate device group and run it alongside the main forward when supernode communication is already fast</td><td>About <strong>10% lower end-to-end latency</strong>, with <strong>&lt;2% throughput loss</strong></td></tr>
+      <tr><td>TP GEMM compute–communication fusion</td><td>Fuse QK GEMM with normalization, RoPE, quantization, and KV writes; fuse O GEMM with reduce-scatter</td><td>About <strong>8% lower end-to-end latency</strong></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>Softmax is mathematically invariant to a shared reference value for numerator and denominator, so a fallback can restore the exact online update. Whether speculation wins depends on the empirical alignment between indexer-high and attention-high blocks.</p>
+  <h3>4.2 MFlashKV: full history on SSD, working set in HBM</h3>
+  <p>Agent sessions change their selected blocks across turns, so retaining only the previous working set is insufficient. MFlashKV keeps full history on local or remote SSD, while HBM holds active-session compressed indices, pinned sink/local blocks, and cached historical KV.</p>
+  <figure class="fig">
+    <img src="figs/fig11.png" alt="MFlashKV timeline overlapping asynchronous SSD reads with main-model computation using two-layer lookahead">
+    <figcaption>
+      <b>Figure 11:</b> MFlashKV execution timeline. The lookahead indexer selects blocks for layer 𝑛 during layer 𝑛−2. Separate I/O submission and completion kernels overlap asynchronous SSD reads with intervening computation, making selected KV available before attention consumes it. No I/O polling kernel remains resident while reads are in flight.
+      <span class="ex">[organized] Layer \(n\)'s actual block choices become available during layer \(n-2\)'s MoE stage. Submit launches SSD reads; layer \(n-1\) attention and MoE provide cover; a short Complete kernel verifies completion and visibility. No resident polling kernel consumes compute while reads are in flight.</span>
+          <span class="pgref">Report p.21</span>
+    </figcaption>
+  </figure>
+  <ol>
+    <li><strong>Cache planning</strong> uses actual lookahead selections, deduplicates across queries within each request and layer, handles hits, and reserves HBM slots for missing pages.</li>
+    <li><strong>Prefill warm</strong> seeds the decode cache with prefill selections, reducing initial decode misses.</li>
+    <li><strong>Uniform 4 KiB units</strong> align main-KV allocation and SSD reads; slots remain protected through their last attention use.</li>
+    <li><strong>GPU-driven asynchronous I/O</strong> separates submission and completion, avoiding per-I/O CPU work on either path.</li>
+  </ol>
+  <div class="note"><b>Condition behind “no latency sacrifice”:</b> Attention starts only after every selected block is ready. Reads slower than the two-layer window still expose waits, although they do not change block selection or model semantics. This report does not detail SSD model, hit rate, I/O bandwidth, concurrency, or tail latency; those belong to the MFlashKV companion paper.</div>
+  <h3>4.3 AFD: separate the efficient batch sizes of attention and FFN</h3>
+  <p>Off supernodes, colocating attention and MoE forces them to share batch and parallelism choices even though their efficient operating points differ. AFD splits them into GPU pools connected by a micro-batch pipeline: small micro-batches from multiple attention ranks aggregate into fixed-width FFN groups, increasing tokens per expert.</p>
+  <p>For a routed expert with \(h=7,168\), \(f=5,120\), and FP4 block scaling, the report writes arithmetic intensity as:</p>
+  <div class="math">$$
+  I_{\mathrm{FFN}}(n_e)=\frac{6hfn_e}{3\beta_4hf+cn_e}
+  =\frac{I_{\max}n_e}{n_e+n_{1/2}}.
+  $$</div>
+  <p>When \(n_e\ll n_{1/2}\), expert-weight traffic dominates and extra tokens add little proportional latency. Aggregation can come from larger per-rank batches, wider expert parallelism, or AFD into an EP16 FFN group. AFD avoids the latency-SLO pressure of the first and the communication fan-out of the second.</p>
+  <div class="math">$$
+  T_{\mathrm{interval}}=\max(T_A,T_F,T_C),\qquad
+  n_e^{\mathrm{AFD}}\approx\frac{bR_A}{12g}.
+  $$</div>
+  <p>Here \(b\) is requests per attention-rank micro-batch, \(R_A\) the number of attention ranks, and \(g\) the number of EP16 FFN groups. Supporting optimizations include shared-expert fusion across micro-batches, a small-batch MSA2 kernel, INT8 combine, and two-level capacity/runtime balancing.</p>
+  <figure class="fig">
+    <img src="figs/fig12.png" alt="Analytical cost model for FFN and INT8 combine under EP8, EP16, and EP32">
+    <figcaption>
+      <b>Figure 12:</b> Relative FFN and INT8 combine costs across EP widths. (a) Increasing EP width reduces the FFN–combine crossover load and stage time. (b) Expressing load per expert and dividing stage time by the local expert count reveal a common communication-limited crossover, before the FFN reaches its compute roofline. Wider EP thus shortens the stage time without increasing the useful per-expert token limit. Axes are normalized within each panel; absolute token counts and latency scales are omitted. Curves are analytical estimates using the fused activation-traffic accounting in Equation 19, rather than measurements.
+      <span class="ex">[organized] EP32 shortens the FFN stage but does not raise the useful per-expert token limit; combine becomes limiting earlier. The pipeline remains bounded by \(T_A\) unless attention also accelerates, while overly small attention micro-batches lose efficiency, motivating EP16. <strong>These are analytical estimates, not measured throughput.</strong></span>
+          <span class="pgref">Report p.24</span>
+    </figcaption>
+  </figure>
+  <h3>4.4 Power-aware programming: one kernel changes the next kernel's frequency</h3>
+  <p>After memory stalls and pipeline bubbles recede, sustained prefill can hit the device power limit before its theoretical compute roofline. High-power QKV/output projections constrain frequency from the first layer; MSA2 and grouped-GEMM MoE kernels initially run near boost frequency and then downclock across layers. Because frequency state is shared, one kernel's power becomes the next kernel's latency.</p>
+  <ul class="tight">
+    <li>A duration-matched, power-controlled projection placeholder made unchanged successor operators about <strong>10% faster</strong>—more than simply removing the projection—showing the value of shaping power rather than only deleting work.</li>
+    <li>Disabling cores or serializing to avoid the power wall increased the constrained kernels' own latency by roughly <strong>60–150%</strong> and was strictly worse in the authors' measurements.</li>
+    <li>Energy-centered tile ordering, layout, and cooperative reuse reduced multi-layer prefill latency by nearly <strong>6%</strong>; over half the gain came from recovered frequency in successor MSA2/MoE kernels.</li>
+    <li>Candidates were evaluated at full-stage or end-to-end scope in interleaved ABBA order with actual frequencies recorded, so a locally slower kernel could still win globally.</li>
+  </ul>
+  <div class="math">$$
+  P_{\mathrm{dyn}}\propto f_{\mathrm{clk}}^{\kappa},\quad \kappa&gt;2,
+  \qquad E_{\mathrm{op}}\propto P_{\mathrm{dyn}}/f_{\mathrm{clk}}
+  \propto f_{\mathrm{clk}}^{\kappa-1}.
+  $$</div>
+  <p>When communication is critical, the report may deliberately reduce resources used by concurrent compute streams to preserve frequency headroom. The objective is pipeline throughput, not isolated kernel benchmarks.</p>
+  <h3>4.5 Fast MegaEngine: remove small-batch launch, synchronization, and weight-read overheads</h3>
+  <p>The implementation uses 8-way tensor parallelism. Each layer becomes two persistent kernels per GPU—attention-side and MoE-side—with one workgroup per compute unit. Across 68 layers this forms a 136-kernel early-dependent-launch chain, plus a 137th indexer-rank kernel. The whole step replays as two captured execution graphs with no intervening host work.</p>
+  <figure class="fig">
+    <img src="figs/fig13.png" alt="Fast MegaEngine persistent-kernel chain and dedicated indexer rank for single-request decoding">
+    <figcaption>
+      <b>Figure 13:</b> Decoding timeline of the persistent kernel chain, illustrated for single-request decoding (𝐵= 1). From layer 2 on, each layer is two persistent kernels per GPU (outlined), chained by early kernel launch; hand-offs across GPUs are epoch-tagged records pushed into peer-mapped GPU memory (within a GPU also release/acquire counters and per-token stamps), and the tensor-parallel all-reduces (hatched boxes marked AR) run inside the kernels. Rank0 serves the Index Branch: in the kernels of layer 𝑛 it scores and selects the blocks of layer 𝑛+1 from 𝒙′ 𝑛−1 and pushes the block IDs to other ranks, whose attention kernel of layer 𝑛+1 prefetches exactly the selected KV blocks while its consumers normalize and project.
+      <span class="ex">[organized] In this implementation, Rank 0 stores all 68 index projections and compressed indices, while Ranks 1–7 run the Main Branch. Rank 0 computes layer \(n+1\) TopK inside layer \(n\)'s kernels and pushes block IDs into peer arenas. Main-branch producers fetch selected KV while consumers normalize and project.</span>
+          <span class="pgref">Report p.26</span>
+    </figcaption>
+  </figure>
+  <ul class="tight">
+    <li>Consumer thread groups drive matrix operations; producer groups stream weight pages and KV rows through asynchronous bulk-copy engines.</li>
+    <li>Tensor-parallel all-reduce becomes in-kernel reduce-scatter plus all-gather, using 16-byte epoch-tagged records in peer-mapped arenas.</li>
+    <li>No grid barrier, collective library, or host synchronization is used; early-finishing workgroups release compute units to successor kernels as the previous grid drains.</li>
+    <li>On the dedicated indexer rank, MoE workgroups without routed-expert work execute exact top-128 selection. The first two layers still select on the critical path from current-layer inputs.</li>
+  </ul>
+  <h3>4.6 DSpark and RAR: keep the draft aligned with a changing RL policy</h3>
+  <p>M4 first trains an MTP module, then replaces it with a <strong>five-layer dense DSpark draft model</strong> (Cheng et al., 2026). It trains jointly with the target from 1M mid-training through post-training without backpropagating draft loss into the target. During RL it reuses policy-forward backbone hidden states and synchronizes to inference engines each step.</p>
+  <p>A frozen draft drifts as the target policy updates. Rollout Anchor Replay (RAR) records anchors from real speculative blocks and replays those positions in draft training, concentrating updates on high-entropy, rejection-prone positions rather than spending uniformly on already accepted tokens.</p>
+  <figure class="fig">
+    <img src="figs/fig27.png" alt="DSpark expected acceptance length for frozen, jointly trained, and RAR-trained drafts">
+    <figcaption>
+      <b>Figure 27:</b> Expected acceptance length (EAL, including the bonus token) of DSpark over RL training steps on a coding RL task under a frozen draft model, joint training without Rollout Anchor Replay (RAR), and joint training with RAR.
+      <span class="ex">[organized] Frozen-draft EAL falls from a first-ten-step mean of 4.42 to 4.23 over the last ten; ordinary joint training tracks the frozen baseline; RAR keeps EAL around 4.4–4.6. EAL includes the bonus token and <strong>is not a 4.5× inference speedup</strong>. The figure provides no end-to-end latency or throughput comparison.</span>
+          <span class="pgref">Report p.52</span>
+    </figcaption>
+  </figure>
+  <div class="takeaway"><b>Inference map [organized]:</b> MSA2 plus MFlashKV addresses long-history capacity and I/O; AFD addresses attention/FFN batch mismatch in concurrent decode; power-aware programming addresses shared throttling in sustained prefill; Fast MegaEngine addresses small-batch fixed costs; DSpark plus RAR addresses draft–target drift during RL. Their metrics and operating regimes are different.</div>
+</section>
+
+<section id="s5">
+  <div class="sec-no">05 · Architecture &amp; Training</div>
+  <h2 class="sec">The supporting architecture and training stack</h2>
+  <p class="lead">The attention and serving story depends on visual token formation, stable optimization, a staged long-context curriculum, and training schedules that expose the same communication and load-balancing constraints.</p>
+  <h3>5.1 Native multimodality</h3>
+  <p>Images and video frames are resized to multiples of 28. Two consecutive frames and \(14\times14\) spatial patches are grouped at input. A 32-layer, roughly 631M-parameter MiniMax ViT uses bidirectional segment attention and 3D RoPE. Each video segment contains at most four compressed frames, or eight sampled frames, and attention does not cross visual segments.</p>
+  <figure class="fig">
+    <img src="figs/fig4.png" alt="M4 unified spatiotemporal vision encoding, 3D RoPE, and cross-frame attention">
+    <figcaption>
+      <b>Figure 4:</b> Vision pathway of M4. Images and video frames are resized to multiples of 28 pixels, grouped into 2×14×14 spatio-temporal patches, encoded by a 32-layer ViT with 3D RoPE, projected and merged 2 × 2 into language-model tokens, and interleaved with text.
+      <span class="ex">[organized] Two-frame temporal merging at input and \(2\times2\) spatial merging at output reduce image tokens 4× and tokens from a complete frame pair 8× relative to one token per frame per \(14\times14\) patch [estimated]. Each 80-dimensional vision head assigns 26 rotary dimensions to each of \(t,h,w\), leaving two dimensions unrotated.</span>
+          <span class="pgref">Report p.7</span>
+    </figcaption>
+  </figure>
+  <p>Visual embeddings and text share a one-dimensional position sequence in the language backbone. Text uses token-choice routing; vision uses block-wise expert-choice to cap per-expert visual load and avoid disturbing text-router state.</p>
+  <h3>5.2 Muon and a custom Newton–Schulz schedule</h3>
+  <p>M4 uses Muon (Jordan et al., 2024) with per-head QK-Norm. QKV and index-query projections are split by head, and MLP gate/up matrices are orthogonalized separately before dimension-aware rescaling. Embeddings, the LM head, ViT, and non-matrix parameters use AdamW.</p>
+  <p>The default Polar Express schedule leaves very small normalized singular values below the target in a few early and late layers, reducing update RMS. M4's ten-step schedule pushes singular values near \(10^{-5}\) toward one while retaining precision around one.</p>
+  <figure class="fig">
+    <img src="figs/fig5.png" alt="Singular-value mappings for Polar Express, DeepSeek V4, and M4 schedules">
+    <figcaption>
+      <b>Figure 5:</b> Left: the M4 schedule maps singular values as small as 10−5 close to 1. Right: precision around one is similar for all three schedules under TF32.
+      <span class="ex">[organized] The left panel isolates small singular values, which M4 maps from \(10^{-5}\) through one to values close to one; the right shows similar TF32 precision around one for all three schedules. This evidence concerns optimizer update scale, not attention retrieval quality.</span>
+          <span class="pgref">Report p.10</span>
+    </figcaption>
+  </figure>
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/table3.png" alt="Step-by-step coefficients for M4's ten-step Newton-Schulz iteration">
+    <figcaption>
+      <b>Table 3:</b> Coefficients of the 10-step Newton–Schulz schedule used in M4.
+      <span class="ex">[organized] Appendix C uses \(X_k=a_kX_{k-1}+b_k(X_{k-1}X_{k-1}^{\top})X_{k-1}+c_k(X_{k-1}X_{k-1}^{\top})^2X_{k-1}\). Steps 4–7 share coefficients, and step 10 returns to \((2,-1.5,0.5)\). The original image retains every coefficient needed to reproduce the schedule.</span>
+          <span class="pgref">Report p.77</span>
+    </figcaption>
+  </figure></div>
+  <h3>5.3 Scheduling and load balancing</h3>
+  <p>The ViT and LLM backbone are decoupled: ViT forward processes the global batch's visual inputs first; after the LLM finishes, visual activations are recomputed for ViT backward. ViT work overlaps LLM parameter all-gather and gradient reduction. The LLM uses interleaved combined-1F1B, expert parallelism, and context parallelism.</p>
+  <figure class="fig">
+    <img src="figs/fig7.png" alt="M4 interleaved combined-1F1B training schedule and communication-computation overlap">
+    <figcaption>
+      <b>Figure 7:</b> Overview of our training scheduler. (a) Interleaved combined-1F1B pipeline schedule for one training step with PP = 4, VPP = 2, and 8 micro-batches, where numbers denote micro-batch IDs. (b) Detailed view of the boxed forward-and-backward (F&amp;B) segment, illustrating the UltraEP replica operations and computation–communication overlap.
+      <span class="ex">[organized] Top: four-way pipeline parallelism, two virtual chunks per rank, and eight micro-batches. Bottom: attention forward/backward overlaps DeepEP dispatch/combine, while UltraEP replica-weight synchronization uses a separate copy-engine path. Selective recomputation is preferred to activation offload so host transfers do not compete with RDMA MoE traffic.</span>
+          <span class="pgref">Report p.15</span>
+    </figcaption>
+  </figure>
+  <p>UltraEP replicates hot experts from actual post-gating load for each micro-batch and layer. Replica-weight synchronization moves under paired attention forward, and replica-gradient reduction under compute-dense attention backward, using DMA copy engines to limit interference with compute units.</p>
+  <figure class="fig">
+    <img src="figs/fig8.png" alt="Sample-level, image-level, and token-level load balancing for the vision encoder">
+    <figcaption>
+      <b>Figure 8:</b> Three-tier load balancing for the vision encoder, following one example through all tiers: DP-level sample reassignment, image-level LPT placement, and token-level ViT-CP for tail inputs. Each tier starts from the result of the previous one. Dashed lines mark the average load per rank. One bar per rank; each block is one input, labeled by its sample.
+      <span class="ex">[organized] Tier one reassigns whole samples by ViT cost; tier two moves individual images using min-heap longest-processing-time-first placement with approximate cost \(p+\alpha p^2\); tier three enables ViT-CP dynamically only for severe tails. The illustrated max/mean &gt; 1.5 condition avoids charging static context parallelism to every batch.</span>
+          <span class="pgref">Report p.16</span>
+    </figcaption>
+  </figure>
+  <h3>5.4 Long context is staged, not switched on at once</h3>
+  <p>Pre-training uses 24K context with sparse attention from the outset. Mid-training moves to 192K with large-scale agent trajectories and natural-data replay, then 1M with rebalanced length buckets, QAT, and DSpark training. A trajectory-heavy ChatML SFT stage follows under the 1M YaRN configuration. Each stage scales YaRN relative to the original 24K setting rather than multiplying the previous scale, and optimizer state is reinitialized. The report puts mid-training and RL at about <strong>20% and 21% of the pre-training compute budget</strong>, respectively, and reports no loss spikes.</p>
+</section>
+
+<section id="s6">
+  <div class="sec-no">06 · Post-Training &amp; RL</div>
+  <h2 class="sec">Post-training and RL as a systems problem</h2>
+  <p class="lead">Post-training first scales out to 28 domain experts and then scales in through multi-teacher on-policy distillation (MOPD). Forge matters to the inference story because it schedules student decode, teacher prefill scoring, training, and weight synchronization in one resource system.</p>
+  <figure class="fig">
+    <img src="figs/fig2.png" alt="Twenty-eight domain experts merged by MOPD and RL compute scaling">
+    <figcaption>
+      <b>Figure 2:</b> Overview of MiniMax-M4 post-training and RL scaling. Left: Built upon model–system–hardware co-design, post-training scales out 28 domain-specialized RL experts across multiple domains and scales in via multi-teacher on-policy distillation (MOPD) into a single model with frontier coding and agency at low latency and high throughput. Right: Scaling up RL compute from small- to large-scale regimes yields non-saturating gains on the Composite Benchmark Index, with ongoing training (dashed arrow and shaded band) projecting continued scaling into the unexplored compute regime.
+      <span class="ex">[organized] The left side is the executed 28-expert train-and-merge process. On the right, the dashed arrow and shaded band are the authors' projection beyond completed experiments. Across expert tracks and MOPD, total RL compute is 21% of the pre-training budget.</span>
+          <span class="pgref">Report p.4</span>
+    </figcaption>
+  </figure>
+  <h3>6.1 MSynth and Mill: synthesize verifiable tasks, then repair verifiers</h3>
+  <p>MSynth standardizes tasks as Harbor <code>(Query, World, Verifier)</code> triples. A Standard Pipeline mines real scenarios; three Targeted Pipelines cover weak categories, de-identified online failures, and opt-in workspace snapshots. Mill then reduces both false rejections of valid solutions and false acceptances of incorrect ones.</p>
+  <figure class="fig">
+    <img src="figs/fig14.png" alt="MSynth standard and targeted task synthesis with the Mill refinement loop">
+    <figcaption>
+      <b>Figure 14:</b> Overview of the MSynth RL task synthesis system. Left (Coverage): Four agentic domains (Coding, Cowork, Computer Use, and Cybersecurity) are standardized in Harbor format as (Query, World, Verifier) triplets. Center (Synthesize): A broad Standard Pipeline mines real-world scenarios, while three Targeted Pipelines synthesize tasks from weak categories, de-identified online failure patterns, and opt-in internal workspace snapshots. Right (Refine): All candidates pass through Mill, a context-isolated Author → Solver → Reviewer loop that reduces false negatives (FN) and false positives (FP) before promotion to the RL training pool. A continuous feedback loop routes newly observed failure signals back into the targeted pipelines.
+      <span class="ex">[organized] Environments are reproducible, verifiers are hidden from the policy, and new failure signals feed targeted synthesis. The diagram explains the data loop but gives no total task count, domain distribution, or quantitative before/after FN and FP ablation.</span>
+          <span class="pgref">Report p.31</span>
+    </figcaption>
+  </figure>
+  <figure class="fig">
+    <img src="figs/fig15.png" alt="Mill's four-stage verifier refinement and blind rollout review">
+    <figcaption>
+      <b>Figure 15:</b> Detailed workflow of the Mill refinement loop. Mill holds the problem statement (instruction.md) and base image (environment/) fixed while refining the verifier (tests/) and proof artifacts (traps/, alternatives/) across four automated stages. (1) Requirement-Driven Authoring builds a blind alternative before aligning tests and crafting single-requirement traps. (2) Mechanical Validation runs an agent-free gate checking reference reproducibility, no-op failure, trap rejection (false positives, FP ↓), and alternative acceptance (false negatives, FN ↓), triggering in-attempt repair on mismatch. (3) Blind Rollout Review audits verifier-blind Solver rollouts with an isolated Reviewer to grade each trial as correct, FN, or FP. (4) State-Controlled Iteration routes bounded attempts into clean, usable, disputed, or unsolvable outcomes to promote verified tasks or discard unrecoverable ones.
+      <span class="ex">[organized] Mechanical gates require a reproducible passing reference, failing no-op and traps, and a passing legitimate alternative. An isolated reviewer audits verifier-blind solver rollouts. Outcomes can be clean, usable, disputed, or unsolvable rather than forcing every candidate into training.</span>
+          <span class="pgref">Report p.32</span>
+    </figcaption>
+  </figure>
+  <h3>6.2 Domain experts and efficiency rewards</h3>
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/table1.png" alt="Portfolio of 28 domain-specialized RL experts">
+    <figcaption>
+      <b>Table 1:</b> Overview of our domain-specialized expert portfolio, comprising 28 specialized experts across 7+ domains.
+      <span class="ex">[organized] The portfolio comprises Coding 9, Terminal Use &amp; Agent 6, Computer Use 4, Design &amp; Artifacts 2, Science 2, Cybersecurity 1, Finance 2, and Other Specialized 2, totaling 28. It is a portfolio inventory, not an expert-performance table.</span>
+          <span class="pgref">Report p.35</span>
+    </figcaption>
+  </figure></div>
+  <p>Every track starts from the same SFT checkpoint and uses CISPO-based RL, FP4 training, and FP32 master weights. Efficiency rewards penalize both reasoning tokens and interaction turns: penalizing tokens alone can produce shorter thoughts but more tool calls. Relative cost is computed within matched task and effort subgroups, with a capped penalty that preserves successful trajectories above failed ones.</p>
+  <figure class="fig">
+    <img src="figs/fig16.png" alt="Joint length and turn penalties improve reward and output-efficiency Pareto frontiers">
+    <figcaption>
+      <b>Figure 16:</b> Joint reasoning and turn penalties improve the performance–efficiency trade-off. (a)–(d) are five-effort training means from a shared checkpoint. Relative to the length penalty alone, the joint penalty reaches a higher training reward (a), sharply reduces the number of interaction turns (b), and finishes with about 20% fewer total response tokens (c), while increasing the number of tokens produced in each turn (d). (e) and (f) show the corresponding DeepSWE v1.1 Pareto frontiers on mini-SWE-agent and OpenCode. At every effort level, the joint penalty attains a higher pass rate with about 20% fewer output tokens.
+      <span class="ex">[organized] The joint penalty increases tokens per turn but reduces turns enough to lower total trajectory tokens by about 20%. Evidence comes from shared-checkpoint training means and DeepSWE on mini-SWE-agent and OpenCode; it should not be generalized to a uniform 20% saving on every task.</span>
+          <span class="pgref">Report p.38</span>
+    </figcaption>
+  </figure>
+  <figure class="fig">
+    <img src="figs/fig17.png" alt="Scores improve while output length is controlled across domain RL training">
+    <figcaption>
+      <b>Figure 17:</b> RL training across domains. Solid lines show the benchmark score, while dashed lines show output length as a function of cumulative RL steps. The disconnected colored segments represent successive training stages separated by changes in the task mixture or training strategy. Early-stage training focuses on scaling performance without penalizing output length or the number of turns. Length and turn penalties are introduced in the middle and later stages to curb further growth in output length, or reduce it, while performance continues to improve.
+      <span class="ex">[organized] Early training expands capability; middle and late stages add length and turn controls. Disconnected colored segments mark changes in task mixture or strategy, so these curves are not controlled scaling laws under one fixed recipe.</span>
+          <span class="pgref">Report p.39</span>
+    </figcaption>
+  </figure>
+  <h3>6.3 MOPD: teachers score sampled tokens instead of rolling out environments</h3>
+  <p>The student generates its own trajectories. A frozen domain expert then scores the same sampled tokens in the same context:</p>
+  <div class="math">$$
+  \Delta_t^{(d)}=\log\pi_{E_d}(y_t\mid x,y_{&lt;t})-\log\pi_{\mathrm{roll}}(y_t\mid x,y_{&lt;t}),
+  \qquad A_t^{(d)}=\operatorname{clip}(\Delta_t^{(d)},-c_-A,c_+A).
+  $$</div>
+  <p>Teachers therefore need neither environment clusters nor full-vocabulary logits; most work becomes batched prefill scoring. The student learns on states it actually visits, although long-trajectory tails may drift away from the expert's familiar state distribution.</p>
+  <figure class="fig">
+    <img src="figs/fig18.png" alt="MOPD expert-student log-probability gap under different Muon momentum coefficients">
+    <figcaption>
+      <b>Figure 18:</b> Mean expert–student log-probability gap during MOPD under different Muon momentum coefficients 𝛽. A large momentum (𝛽= 0.95) causes a sharp early drop and converges to a worse plateau, whereas 𝛽= 0.80 recovers rapidly and reaches a much smaller steady-state gap. Reducing 𝛽 further to 0.50 brings no additional gain in the final plateau.
+      <span class="ex">[organized] Default momentum 0.95 carries too much inertia under asynchronous rollout; 0.80 reaches a better steady plateau, and 0.50 adds no final gain. This is an optimization proxy, not evidence that every downstream benchmark improves by the same amount.</span>
+          <span class="pgref">Report p.41</span>
+    </figcaption>
+  </figure>
+  <p>Staged Horizon Expansion first trains only trajectory prefixes, then extends the horizon by domain. Early-token expert–student gaps are more reliable, and out-of-distribution tail tokens are prevented from dominating early gradients.</p>
+  <figure class="fig">
+    <img src="figs/fig19.png" alt="Staged horizon expansion versus full-length MOPD on three benchmarks">
+    <figcaption>
+      <b>Figure 19:</b> Staged horizon expansion versus full-length MOPD on three representative benchmarks: DeepSWE v1.1, ProgramBench, and AutomationBench. Vertical dotted lines mark horizon expansions, and horizontal dash-dotted lines indicate domain expert performance. Staged expansion closes most of the gap during the initial prefix stage and approaches or slightly exceeds the expert ceiling using only a fraction of the GPU hours required by full-length training.
+      <span class="ex">[organized] The prefix stage uses about 10–15% of full-length GPU-hours to close at least roughly 80% of the expert gap; later stages approach or slightly exceed the expert within 40% of the full-length budget. Direct evidence is limited to three representative tasks, not a uniform cost table across all 28 domains.</span>
+          <span class="pgref">Report p.43</span>
+    </figcaption>
+  </figure>
+  <h3>6.4 Forge: one resource pool for rollout, training, and teacher scoring</h3>
+  <figure class="fig">
+    <img src="figs/fig20.png" alt="Forge rollout-trainer resource pool, EPD, expert nodes, and checkpoint service">
+    <figcaption>
+      <b>Figure 20:</b> Overall architecture of Forge. Rollout and Trainer colocate on a shared accelerator pool orchestrated by the RL Scheduler, with Encode–Prefill–Decode (EPD) disaggregation, switchable P/D instances, and a low-latency Fast MegaEngine tier on the rollout side, alongside time-multiplexed Expert Nodes for OPD. Checkpoint Service, a distributed Storage Pool, and a Standby Node Pool form a unified weight, state, and cache plane, while AFlow decouples external agent harnesses and sandboxes behind the Inference Gateway.
+      <span class="ex">[organized] Student rollout and trainer nodes share devices and change roles dynamically; the vision encoder is shared; regular decode and prefill can hot-switch; Fast MegaEngine handles low-concurrency tails; teacher Expert Nodes are time-multiplexed. AFlow connects external harnesses through OpenAI/Anthropic-compatible APIs.</span>
+          <span class="pgref">Report p.44</span>
+    </figcaption>
+  </figure>
+  <p>After each policy update, KV produced under old weights is invalid, so unfinished trajectories need reprefill. This is an RL-specific load, not a cost every static production-serving turn must pay. Once a training batch is ready, main nodes become trainers while a small Fast MegaEngine tier drains long tails; policy version and behavior log probability remain available for off-policy correction.</p>
+  <figure class="fig">
+    <img src="figs/fig21.png" alt="One RL iteration with reprefill, P/D hot-switching, tail decode, and training overlap">
+    <figcaption>
+      <b>Figure 21:</b> Execution timeline across one RL iteration. Student rollout and trainer nodes transition from an all-prefill reprefill opening to workload-aware P/D hot-switching with proactive Fast MegaEngine routing, followed by a semi-asynchronous tail overlapped with policy training and weight synchronization (WS). Under OPD (top), Expert Nodes score completed trajectories in parallel with rollout and host Fast MegaEngine instances for residual student stragglers during the training window.
+      <span class="ex">[organized] Under OPD, teachers score alongside student rollout; during training, idle Expert Nodes can absorb residual student decode. This is an execution schematic, not a measured breakdown of time spent in each phase.</span>
+          <span class="pgref">Report p.45</span>
+    </figcaption>
+  </figure>
+  <figure class="fig">
+    <img src="figs/fig22.png" alt="AFlow trajectory prediction coordinating Forge P/D switching and long-tail routing">
+    <figcaption>
+      <b>Figure 22:</b> Coordinated predictive rollout scheduling between AFlow and the Forge RL Scheduler. AFlow tracks all active sessions in a Global Session Table and forecasts tool-return waves and remaining trajectory turns/tokens via a Unified Trajectory Predictor; the RL Scheduler consumes these live states and forecasts to drive proactive P/D role switching and early top-𝐾 long-tail routing to Fast MegaEngine.
+      <span class="ex">[organized] Production state is reported every five seconds. In-place P/D switching for a 3T-scale model takes 5–10 seconds. Effective rollout throughput—completed trajectories per unit time—is 51% above fixed P/D and 13% above reactive switching. <strong>These are RL rollout measurements, not public-serving tokens/s.</strong></span>
+          <span class="pgref">Report p.46</span>
+    </figcaption>
+  </figure>
+  <p>Long-tail routing and training overlap also reduce off-policy staleness by <strong>37% at P90 and 68% at P99</strong>, with no reported decline in overall rollout/training throughput. These percentiles describe policy staleness, not request latency.</p>
+  <h3>6.5 Hot-switching domain teachers is not MoE routing</h3>
+  <p>One MOPD experiment may run more than 40 vertical-domain scoring models with highly skewed demand. Ordinary filesystem weight loading can exceed 100 seconds. Checkpoint Service preloads a distributed pool and reads shards over RDMA, reducing 3T-model switches below ten seconds. Compressed deltas against a shared base are 1–10% of a full checkpoint, increasing the number of teachers that can remain resident or switch quickly.</p>
+  <figure class="fig">
+    <img src="figs/fig23.png" alt="Scoring throughput with dedicated expert instances versus hot-switching shared instances">
+    <figcaption>
+      <b>Figure 23:</b> Per-instance scoring throughput without and with expert hot-switching. (a) Without expert switching, dedicating one instance per expert leaves instances 2–4 largely underutilized or idle under skewed domain traffic. (b) With low-overhead expert switching, a shared instance time-multiplexes multiple experts to sustain high scoring throughput.
+      <span class="ex">[organized] The switched objects are frozen MOPD teachers scoring student trajectories through prefill. This does not switch the production policy among domain experts and is not replica scheduling for routed experts inside the MoE.</span>
+          <span class="pgref">Report p.48</span>
+    </figcaption>
+  </figure>
+  <figure class="fig">
+    <img src="figs/fig24.png" alt="Normal and blocking modes of delta-based expert hot-switching">
+    <figcaption>
+      <b>Figure 24:</b> Delta-based expert hot-switching for MOPD. (a) Normal mode: per-instance max-queue scheduling and parallel shard loading from Checkpoint Service. (b) Blocking mode: preemptive switching to the expert holding up the head-of-window trajectory under Windowed FIFO.
+      <span class="ex">[organized] Normal mode switches by queue depth; Blocking mode preempts when only a few unscored samples block the window head. The sub-ten-second result comes from the preloaded distributed pool plus RDMA as a whole and cannot be attributed solely to delta compression.</span>
+          <span class="pgref">Report p.49</span>
+    </figcaption>
+  </figure>
+  <h3>6.6 Tree-MSA and rollout-driven EPLB</h3>
+  <p>Multi-turn calls, context compaction, and sub-agent calls in one trajectory share long prefixes. Tree-MSA merges calls into a prefix tree along MSA2 block boundaries, computing and storing shared prefixes once. A tree mask limits each token to its own ancestors, including Index Branch selection. The report establishes exact loss/gradient equivalence but gives no end-to-end training speedup.</p>
+  <figure class="fig">
+    <img src="figs/fig25.png" alt="Tree-MSA prefix-tree training and main-path-first packing">
+    <figcaption>
+      <b>Figure 25:</b> Tree-MSA prefix-shared tree training and capacity-aware packing. (a) Merging multi-turn calls of a trajectory into a prefix tree eliminates redundant prefix recomputation across branches under tree attention. (b) Under a fixed sequence-row capacity 𝑀, main-path-first packing avoids the cross-row deep-prefix replication incurred by insertion-order packing and preserves contiguous free capacity for other trees.
+      <span class="ex">[organized] Main-path-first packing places the longest main path and deep branches first, reducing cross-row replication. The illustrated \(M=7\) is only a packing example. Tree-MSA is a training-side technique, not an online-decode attention variant.</span>
+          <span class="pgref">Report p.50</span>
+    </figcaption>
+  </figure>
+  <p>Rollout-driven EPLB instead moves the main model's <strong>MoE routed experts</strong>. Routing statistics from the previous rollout guide cross-node Expert Shuffle and intra-node Expert Duplication during training, then update resident expert and replica layout in rollout at the next weight synchronization.</p>
+  <figure class="fig">
+    <img src="figs/fig26.png" alt="Rollout routing statistics driving MoE expert layouts in training and inference">
+    <figcaption>
+      <b>Figure 26:</b> Rollout-driven EPLB across training and rollout. Per-token routing statistics recorded in step 𝑛−1 rollout guide (1) mini-batch cross-node Expert Shuffle and (2) per-layer intra-node temporary-buffer Expert Duplication during step 𝑛−1 training, as well as (3) static cross-node resident expert and replica placement upon weight synchronization into step 𝑛 rollout.
+      <span class="ex">[organized] Against no EPLB, the authors report about 15% higher training efficiency, 18% higher rollout decode throughput, and 6% higher prefill throughput in the small-EP configuration. The last figure has an explicit configuration qualifier, and all are RL-system measurements—not public online-serving tokens/s.</span>
+          <span class="pgref">Report p.51</span>
+    </figcaption>
+  </figure>
+  <p>Two additional couplings are worth noting: bitwise-aligned preprocessing with frozen ViT/projector enables shared visual embeddings and 4.6% higher average end-to-end multimodal-RL throughput; after a local process failure with HBM weights intact, a replacement instance recovers in about seven seconds.</p>
+</section>
+
+<section id="s7">
+  <div class="sec-no">07 · Evaluation</div>
+  <h2 class="sec">Read capability scores together with inference budget</h2>
+  <p class="lead">The evaluation is broad, but <strong>M4's main table uses Max reasoning effort</strong>. Score, output tokens, latency, and cost are different axes. The appendix also makes clear that results mix internal runs, third-party platforms, vendor-reported scores, and public leaderboards.</p>
+  <h3>7.1 Standard benchmarks: open-weight leads under mixed protocols</h3>
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/table2.png" alt="M4 benchmark results against open-weight and proprietary models across five domains">
+    <figcaption>
+      <b>Table 2:</b> Benchmark results across five capability domains.
+      <span class="ex">[organized] The authors report the highest open-weight score in 27 of 30 entries; the exceptions are Terminal Bench 4.1, PMPP-Hard, and GDPx v1.0. M4 uses <strong>Max effort</strong>, temperature 1.0, and top-p 0.95. “—” means unavailable or unreported, not zero.</span>
+          <span class="pgref">Report p.55</span>
+    </figcaption>
+  </figure></div>
+  <div class="kv">
+    <div class="item"><div class="k">Agentic Coding</div><div class="v">Best open-weight on 10 of 11<small>FrontierCode-AA 33.0; ProgramBench 40.0</small></div></div>
+    <div class="item"><div class="k">Research &amp; Systems</div><div class="v">Best open-weight on 5 of 6<small>FrontierCS 46.6; RSI-Infra 22.5</small></div></div>
+    <div class="item"><div class="k">General Agent</div><div class="v">Agent Arena 1,194<small>OSWorld v2.1: 80.0</small></div></div>
+    <div class="item"><div class="k">Finance &amp; Business</div><div class="v">Best open-weight on all 7<small>Finance Agent v2: 66.7</small></div></div>
+  </div>
+  <div class="note"><b>Comparison boundary:</b> Appendix B lists Claude Code, Codex, Antigravity, OpenCode, mini-swe-agent, and internal MCP harnesses. Repetitions range across 1, 3, 4, 8, and three seeds; scoring mixes automatic tests, human voting, and model judges. M4's OSWorld result is Full Set while Fable's is Offline Set, and the appendix says they are not directly comparable. Small differences should not be read independently of these protocol differences.</div>
+  <h3>7.2 Effort buys score with output tokens at task-dependent prices</h3>
+  <figure class="fig">
+    <img src="figs/fig28.png" alt="Scores and output lengths under five reasoning effort levels on Code++, OSWorld, and Frontier Finance">
+    <figcaption>
+      <b>Figure 28:</b> Score versus output length across the five reasoning effort levels (low, medium, high, xhigh, and max) on Code++ (internal), OSWorld V2.1, and Frontier Finance. Each effort level occupies a distinct operating point: on all three benchmarks, both output length and score increase monotonically from low to max, so higher levels consistently spend more tokens and achieve higher scores. Moving from low to max improves the score by 18.3, 10.6, and 7.4 points at 1.5×, 1.9×, and 5.7× the output tokens, respectively, allowing users to trade inference compute for performance in predictable steps.
+      <span class="ex">[organized] From low to max: Code++ moves 32.0→50.3 (+18.3 points, about 1.5× output tokens); OSWorld 69.4→80.0 (+10.6, about 1.9×); Frontier Finance 56.7→64.1 (+7.4, about 5.7×). The horizontal axis is output tokens per trajectory, not tokens/s.</span>
+          <span class="pgref">Report p.56</span>
+    </figcaption>
+  </figure>
+  <p>Table 2's Max scores therefore do not show uniform leadership at an equal inference budget. The report does not provide per-effort output-token counts, equal-token scores, or unified cost curves for every competitor. Figure 28 demonstrates M4's own predictable effort–performance trade-off, not a cross-model equal-cost comparison.</p>
+  <h3>7.3 Real artifacts: evidence of construction, not a uniform leaderboard</h3>
+  <p>Real tasks span 3D, games, video, cryptanalysis, repository auditing, finance, and chip design. Figures 29–31 are visual evidence for compound artifacts, not controlled model comparisons.</p>
+  <figure class="fig">
+    <img src="figs/fig29.png" alt="M4-generated stone-arch construction animation and interactive Jacquard loom">
+    <figcaption>
+      <b>Figure 29:</b> Stone arch and Jacquard loom. The film frames show timber support before closure, the crown joint, and the opening after support removal (A–C). The browser views show the loom, the card that selects the warp threads, and the resulting interlacing (D–F).
+      <span class="ex">[organized] The stone arch uses a 5 m span and 0.38 m crown-stone thickness to demonstrate assembly, closure, and support removal. The loom reconstructs an 1888 mechanism as a 200-hook interactive model driven by 80 punched cards.</span>
+          <span class="pgref">Report p.58</span>
+    </figcaption>
+  </figure>
+  <figure class="fig">
+    <img src="figs/fig30.png" alt="Harbor game scene, ski route, and elevation residuals">
+    <figcaption>
+      <b>Figure 30:</b> Grey Tide’s quay and warehouse (A–B). The ski route on survey contours and in the game (C–D). Elevation profiles and residuals at matching route positions (E).
+      <span class="ex">[organized] The ski simulation compares game terrain with IGN elevation data at 2,002 matched route positions: median absolute difference 0.30 m and maximum 14.1 m. This is the authors' quantitative check of exported data, not comprehensive third-party certification of game physics.</span>
+          <span class="pgref">Report p.59</span>
+    </figcaption>
+  </figure>
+  <figure class="fig">
+    <img src="figs/fig31.png" alt="Marina Bay continuous flight, Canvas-to-CSS transition, and railway bogie spring simulation">
+    <figcaption>
+      <b>Figure 31:</b> Marina Bay in the Cycles finale (A), on the working map (B), and across the Canvas-to-CSS wipe (C). Map data © OpenStreetMap contributors. In the bogie film, the spring traces accompany the three axles crossing the joint (D). Close-ups show the leading wheel at the joint (E) and on the curve (F).
+      <span class="ex">[organized] Marina Bay uses OpenStreetMap building footprints and shoreline data, preserving one camera path through seven styles in a 75-second flight. One bogie simulation drives both Blender positions and spring-deflection traces, avoiding inconsistent animation and chart state.</span>
+          <span class="pgref">Report p.60</span>
+    </figcaption>
+  </figure>
+  <p>Other reported tasks include internal-checkpoint cryptanalysis and repository auditing, formula-rich financial workbooks, and chip/EDA design. Their accounting remains task-specific: Pass@3 is not Pass@1 at equal budget, full-agent runtime is not token latency, and the reported 136 μs for a custom 32K-context attention layer in an FPGA design is not M4 full-model decode latency.</p>
+</section>
+
+<section id="s8">
+  <div class="sec-no">08 · Technical Assessment</div>
+  <h2 class="sec">What transfers, what costs, and what remains untested</h2>
+  <p class="lead">The report's strongest idea is to turn attention data into units that matrix units, HBM, SSD, and device schedulers can all consume. Its breadth is also a reading hazard: kernel-relative gains, RL rollout throughput, production serving, and benchmark scores must not be collapsed into one speedup narrative.</p>
+  <h3>8.1 Five transferable design lessons [organized]</h3>
+  <ol>
+    <li><strong>Decouple selection granularity from compute tiles.</strong> Sixteen-token blocks give fine retrieval, while 128:1 Q/KV reuse and gather preserve large matrix tiles; 4 KiB alignment lets the same layout serve SSD.</li>
+    <li><strong>Treat rotation-free values as precision-aware architecture.</strong> The design avoids irreversible BF16/FP8 rotate–store–inverse-rotate error, not merely 64 value dimensions.</li>
+    <li><strong>Use lookahead as a scheduling abstraction.</strong> One two-layer-early selection serves context-parallel communication, SSD prefetch, dedicated indexer devices, and Fast MegaEngine block-ID pushes.</li>
+    <li><strong>Do not force one serving optimum across regimes.</strong> AFD targets concurrent aggregation, Fast MegaEngine small-batch latency, and dedicated indexer ranks the supernode critical path.</li>
+    <li><strong>Treat power as pipeline-shared state.</strong> A kernel's energy changes successor frequency; end-to-end ABBA evaluation can overturn isolated-kernel rankings.</li>
+  </ol>
+  <h3>8.2 Costs inherent in the design</h3>
+  <ul class="tight">
+    <li><strong>Indexing has not removed asymptotic scanning.</strong> Four-times compression lowers constants, but full-context prefill indexing can still grow quadratically, and TopK still sees every original block candidate. A fixed 2,048-token Main Branch budget does not make the whole module context-independent.</li>
+    <li><strong>Shared selection trades head freedom for systems efficiency.</strong> Sixteen index heads produce one common set for 128 main heads, reducing I/O and TopK but limiting independent per-head retrieval.</li>
+    <li><strong>Lookahead selects from an earlier state.</strong> Layer \(n\) uses \(x'_{n-2}\), not its current input; this is trained behavior whose quality cost needs isolated ablation.</li>
+    <li><strong>The complete history remains.</strong> SSD extends capacity rather than deleting history; compressed indices still grow with layers and context. The 1.06 GiB 1M-token index estimate excludes scales and runtime metadata.</li>
+    <li><strong>Asynchronous I/O hides only coverable latency.</strong> Miss storms, remote-SSD tails, or excessive concurrency beyond the two-layer window still stall attention.</li>
+    <li><strong>Systems gains are hardware- and load-specific.</strong> EP16 AFD, power-aware scheduling, dedicated indexer ranks, and megakernels depend on interconnect, power management, and batch regime.</li>
+  </ul>
+  <h3>8.3 Technical lineage</h3>
+  <div class="tbl-wrap">
+  <table class="data wrap">
+    <caption>Upstream methods and M4's modifications [organized; not a table from the report]</caption>
+    <thead><tr><th>Component</th><th>Upstream cited in the report</th><th>M4 modification or integration</th></tr></thead>
+    <tbody>
+      <tr><td>MSA2</td><td>MSA / MSA2 (Lai et al., 2026a; Lai et al., 2026b)</td><td>Shared-KV MQA, 16-token blocks, compressed multi-head indexer, two-layer lookahead</td></tr>
+      <tr><td>MQA and position encoding</td><td>MQA (Shazeer, 2019); RoPE (Su et al., 2023); YaRN (Peng et al., 2024)</td><td>128:1 Q/KV; 64 rotated key dimensions plus 192 rotation-free value dimensions; no attention temperature scaling at fixed selection budget</td></tr>
+      <tr><td>Index compression</td><td>DeepSeek-V4 (DeepSeek-AI, 2026a); QSA (Qiu et al., 2026)</td><td>4× learned key compression while Main Branch reads uncompressed KV; 16-bit score plus 16-bit block ID</td></tr>
+      <tr><td>Training quantization</td><td>Attn-QAT (Zhang et al., 2026a)</td><td>Matched forward/backward precision; FP4 index-selection error exposed during training</td></tr>
+      <tr><td>Context parallelism</td><td>MagiAttention (Tao and Huang, 2025)</td><td>MagiSparse balances the indexer–sparse–KL graph without padding and overlaps communication</td></tr>
+      <tr><td>Attention–FFN disaggregation</td><td>Prior heterogeneous-GPU and relaxed-MoE-sparsity designs (Zhu et al., 2025; StepFun Team, 2025)</td><td>EP16 AFD for MSA2 plus top-4 MoE and speculative decoding, shared-expert fusion, INT8 combine</td></tr>
+      <tr><td>Draft model</td><td>MTP (Chen et al., 2026); DSpark (Cheng et al., 2026)</td><td>Five-layer dense draft synchronized with the target; RAR replays real rollout anchors</td></tr>
+      <tr><td>Optimizer</td><td>Muon (Jordan et al., 2024)</td><td>Semantic matrix boundaries, per-head QK-Norm, custom ten-step Newton–Schulz schedule</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="tbl-note">Citations reproduce the report's inline attribution; this page has not independently checked every bibliography entry. MFlashKV's cache policy and I/O protocol are expanded in its companion paper.</p>
+  <h3>8.4 Not disclosed, worth testing next</h3>
+  <ul class="tight">
+    <li><b>End-to-end quality of sparse selection:</b> No systematic full-attention versus MSA2 ablation at matched data and compute is reported, nor a standard long-context retrieval suite or block recall. Isolate \(B_k,k,m,H_I\) and shared selection.</li>
+    <li><b>Full attention cost including indexing:</b> Figure 6 excludes indexer and TopK. Publish absolute TFLOP/s, full-layer latency, indexer/TopK shares, and energy at matched hardware, batch, and context.</li>
+    <li><b>MFlashKV tail latency:</b> Report local/remote SSD configuration, cache-hit ratio, miss pages per step, bandwidth, queueing, P50/P99 latency, maximum concurrency, and miss-storm behavior.</li>
+    <li><b>Measured AFD:</b> Figure 12 is analytical. Compare colocated EP8/16/32 and AFD experimentally with absolute tokens/s, SLOs, communication share, and cross-node scale.</li>
+    <li><b>Power and portability:</b> Disclose absolute power draw, energy/token, frequency traces, and raw ABBA results; test whether throttling concurrent compute transfers across hardware.</li>
+    <li><b>Small-batch and speculative decoding:</b> Decompose Fast MegaEngine's persistent chain, dedicated indexer rank, and fusion gains. DSpark needs verification overhead, batch/context sweeps, and actual end-to-end speedup rather than EAL alone.</li>
+    <li><b>Reproducible serving comparison:</b> Figure 1's competitor data comes from InferenceX. Align input/output lengths, concurrency, SLO, quantization, and hardware, with confidence intervals and complete serving configurations.</li>
+  </ul>
+  <h3>8.5 Limitations acknowledged by the authors</h3>
+  <p>Section 7 acknowledges room to expand pre-training and professional-domain coverage, limited mid-training data scale, incomplete evaluation of stage-specific data-processing decisions, remaining gaps to frontier proprietary models, and insufficient control over effort and token use for task needs. It also calls for better execution reliability, artifact–statement consistency, proactive goal setting, and autonomous exploration in complex environments.</p>
+  <div class="takeaway"><b>Bottom line [organized]:</b> The durable contribution is a co-designed dataflow: shared KV lowers storage and gradient costs, a compressed indexer provides cheap selection, 16-token blocks match both retrieval and 4 KiB I/O, lookahead moves selection earlier, and MFlashKV/AFD/megakernels hide or reshape that dataflow for different loads. The missing evidence is equally clear: complete quality ablations, indexing-inclusive costs, SSD tails, and reproducible cross-platform serving.</div>
+</section>
+
+<section id="s9">
+  <div class="sec-no">Glossary</div>
+  <h2 class="sec">Glossary</h2>
+  <p class="muted">Hover over abbreviations in the prose for inline definitions. This table collects the systems terms most easily confused in the report.</p>
+  <div class="tbl-wrap">
+  <table class="data wrap">
+    <caption>Reading glossary [organized]</caption>
+    <thead><tr><th>Term</th><th>Expansion</th><th>Meaning in this report</th></tr></thead>
+    <tbody>
+      <tr><td><abbr title="MiniMax Sparse Attention 2">MSA2</abbr></td><td>MiniMax Sparse Attention 2</td><td>Two-branch block-sparse attention: an indexer selects blocks and the Main Branch applies exact softmax</td></tr>
+      <tr><td><abbr title="Multi-Query Attention">MQA</abbr></td><td>Multi-Query Attention</td><td>Multiple query heads share one KV head; M4 uses 128:1</td></tr>
+      <tr><td><abbr title="Key-Value cache">KV cache</abbr></td><td>Key-Value cache</td><td>Historical autoregressive key/value state; M4 stores one shared 256-dimensional vector per token and layer</td></tr>
+      <tr><td><abbr title="Rotary Position Embedding">RoPE</abbr></td><td>Rotary Position Embedding</td><td>Rotations inject relative position into query/key; MSA2 values do not inherit rotation</td></tr>
+      <tr><td><abbr title="Query-Key Normalization">QK-Norm</abbr></td><td>Query-Key Normalization</td><td>Normalizes query/key scale and works with Muon to stabilize attention updates</td></tr>
+      <tr><td><abbr title="Quantization-Aware Training">QAT</abbr></td><td>Quantization-Aware Training</td><td>Simulates deployment quantization so training forward, rollout, and inference precision paths align</td></tr>
+      <tr><td><abbr title="High Bandwidth Memory">HBM</abbr></td><td>High Bandwidth Memory</td><td>Accelerator memory contested by weights, active KV, and indices</td></tr>
+      <tr><td><abbr title="Solid-State Drive">SSD</abbr></td><td>Solid-State Drive</td><td>MFlashKV's full cold-history tier, read through 4 KiB KV pages</td></tr>
+      <tr><td><abbr title="Matrix Multiply-Accumulate">MMA</abbr></td><td>Matrix Multiply-Accumulate</td><td>Core matrix-unit operation; a high Q/KV ratio helps fill its tiles</td></tr>
+      <tr><td><abbr title="Special Function Unit">SFU</abbr></td><td>Special Function Unit</td><td>Executes exponentials and other non-matrix operations; can become limiting as low-precision matrix units accelerate</td></tr>
+      <tr><td><abbr title="Context Parallelism">CP</abbr></td><td>Context Parallelism</td><td>Splits attention along the sequence and exchanges historical K/KV</td></tr>
+      <tr><td><abbr title="Expert Parallelism">EP</abbr></td><td>Expert Parallelism</td><td>Distributes MoE experts across devices; EP16 denotes a 16-way expert-parallel group</td></tr>
+      <tr><td><abbr title="Tensor Parallelism">TP</abbr></td><td>Tensor Parallelism</td><td>Shards matrix computation and weights; Fast MegaEngine uses 8-way TP</td></tr>
+      <tr><td><abbr title="Attention–FFN Disaggregation">AFD</abbr></td><td>Attention–FFN Disaggregation</td><td>Separates attention and FFN pools so small attention micro-batches aggregate into larger expert batches</td></tr>
+      <tr><td><abbr title="Encode–Prefill–Decode">EPD</abbr></td><td>Encode–Prefill–Decode</td><td>Forge schedules visual encoding, prefix prefill, and autoregressive decode separately</td></tr>
+      <tr><td><abbr title="Expected Acceptance Length">EAL</abbr></td><td>Expected Acceptance Length</td><td>Expected speculative tokens accepted per round, including the bonus token here; not a direct speedup</td></tr>
+      <tr><td><abbr title="Rollout Anchor Replay">RAR</abbr></td><td>Rollout Anchor Replay</td><td>Replays real rollout speculative anchors during DSpark training to reduce draft drift</td></tr>
+      <tr><td><abbr title="Multi-Teacher On-Policy Distillation">MOPD</abbr></td><td>Multi-Teacher On-Policy Distillation</td><td>A student generates on-policy while domain experts score the same sampled tokens</td></tr>
+      <tr><td><abbr title="Expert Parallel Load Balancing">EPLB</abbr></td><td>Expert Parallel Load Balancing</td><td>Adjusts MoE routed-expert placement and replicas; not domain-RL-expert scheduling</td></tr>
+      <tr><td><abbr title="Time To First Token / Time Per Output Token">TTFT / TPOT</abbr></td><td>Time To First Token / Time Per Output Token</td><td>Common serving-latency metrics; the report provides no complete unified TTFT/TPOT table</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+</div>
+
+<button class="back-top" id="backTop" aria-label="Back to top" title="Back to top">↑</button>
+<div class="lightbox" id="lightbox" role="dialog" aria-label="Full-size exhibit preview">
+  <button class="lb-close" id="lbClose" aria-label="Close">×</button>
+  <img id="lbImg" src="" alt="">
+  <div class="lb-cap" id="lbCap"></div>
+</div>
+<footer>
+  <div class="wrap">
+    This is an English quick-read companion to MiniMax's “MiniMax-M4: Scaling Model Intelligence Under Compute Constraints.” All 31 Figures and 3 Tables are embedded from the report at 300 DPI and share the Chinese edition's images; original English captions are retained, while interpretations and derivations are editorial.<br>
+    MiniMax-M4 Technical Report (2026) · Focus: §2.1, §3.1, §3.3 · <a href="../../index.html">Back to Paper Reading Collection</a> · <a href="index.html">中文完整页</a><br>
+    <span style="opacity:.75">Dark mode · clickable exhibits · print-friendly · all exhibit crops geometrically and pixel audited</span>
+  </div>
+</footer>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js" integrity="sha384-cMkvdD8LoxVzGF/RPUKAcvmm49FQ0oxwDF3BGKtDXcEc+T1b2N+teh/OJfpU0jr6" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js" integrity="sha384-hCXGrW6PitJEwbkoStFjeJxv+fSOOQKOPbJxSfM6G5sWZjAyWhXiTIIAmQqnlLlh" crossorigin="anonymous" onload="renderMathInElement(document.body, {delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],throwOnError:false});"></script>
+<script>
+(function(){
+  var KEY = 'pr-theme';
+  function apply(t){
+    document.documentElement.setAttribute('data-theme', t);
+    try{ localStorage.setItem(KEY, t); }catch(e){}
+  }
+  var saved = null;
+  try{ saved = localStorage.getItem(KEY); }catch(e){}
+  if (!saved) saved = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  apply(saved);
+  document.querySelector('.theme-toggle').addEventListener('click', function(){
+    var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    apply(cur);
+  });
+  var lb = document.getElementById('lightbox'), lbImg = document.getElementById('lbImg'), lbCap = document.getElementById('lbCap');
+  function openLb(img){
+    lbImg.src = img.currentSrc || img.src;
+    lbImg.alt = img.alt || '';
+    var cap = img.closest('figure');
+    lbCap.textContent = cap ? cap.querySelector('figcaption').innerText.replace(/\s+/g, ' ').trim() : '';
+    lb.classList.add('open');
+    document.body.style.overflow = 'hidden';
+  }
+  function closeLb(){ lb.classList.remove('open'); document.body.style.overflow = ''; }
+  document.querySelectorAll('figure.fig img').forEach(function(img){ img.addEventListener('click', function(){ openLb(img); }); });
+  document.getElementById('lbClose').addEventListener('click', closeLb);
+  lb.addEventListener('click', function(e){ if (e.target === lb) closeLb(); });
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape') closeLb(); });
+  var bt = document.getElementById('backTop');
+  window.addEventListener('scroll', function(){
+    if (window.scrollY > 500) bt.classList.add('show'); else bt.classList.remove('show');
+  });
+  bt.addEventListener('click', function(){ window.scrollTo({top:0, behavior:'smooth'}); });
+  var pr = document.getElementById('readProgress');
+  var bar = document.querySelector('.topbar .linkbar');
+  var jumpLinks = bar ? [].slice.call(bar.querySelectorAll('a')) : [];
+  function syncProgress(){
+    var h = document.documentElement.scrollHeight - window.innerHeight;
+    var y = window.scrollY || document.documentElement.scrollTop;
+    if (pr) pr.style.transform = 'scaleX(' + (h > 0 ? Math.min(1, Math.max(0, y / h)) : 0) + ')';
+    if (!jumpLinks.length) return;
+    var active = null;
+    for (var i = 0; i < jumpLinks.length; i++){
+      var t = document.getElementById(jumpLinks[i].getAttribute('href').slice(1));
+      if (t && t.getBoundingClientRect().top <= 90) active = jumpLinks[i];
+    }
+    for (var j = 0; j < jumpLinks.length; j++){
+      if (jumpLinks[j] === active){
+        jumpLinks[j].style.color = 'var(--accent)';
+        jumpLinks[j].style.borderColor = 'var(--accent)';
+        if (active.offsetLeft < bar.scrollLeft || active.offsetLeft + active.offsetWidth > bar.scrollLeft + bar.clientWidth){
+          bar.scrollLeft = Math.max(0, active.offsetLeft - 16);
+        }
+      } else {
+        jumpLinks[j].style.color = '';
+        jumpLinks[j].style.borderColor = '';
+      }
+    }
+  }
+  var ticking = false;
+  window.addEventListener('scroll', function(){
+    if (!ticking){
+      ticking = true;
+      (window.requestAnimationFrame || setTimeout)(function(){ syncProgress(); ticking = false; });
+    }
+  }, {passive:true});
+  window.addEventListener('resize', syncProgress);
+  syncProgress();
+})();
+</script>
+</body>
+</html>

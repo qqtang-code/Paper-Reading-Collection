@@ -1,0 +1,1018 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="MiniMax-M4 技术报告中文精读：重点拆解 MSA2 Attention、MFlashKV、AFD、功耗感知优化与 Fast MegaEngine。">
+<meta name="keywords" content="MiniMax-M4, MSA2, sparse attention, MFlashKV, inference, Fast MegaEngine, 论文精读">
+<meta property="og:type" content="article">
+<meta property="og:title" content="MiniMax-M4 论文精读 · Attention 与 Inference">
+<meta property="og:description" content="从稀疏选择、KV 布局到 SSD 预取、Attention–FFN 分离与持久化 megakernel，完整拆解 MiniMax-M4 的模型—系统协同设计。">
+<meta name="theme-color" content="#2f5bd9">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css" integrity="sha384-5TcZemv2l/9On385z///+d7MSYlvIEw9FuZTIdZ14vJLqWphw7e7ZPuOiCHJcFCP" crossorigin="anonymous">
+<title>MiniMax-M4 论文精读 · Attention 与 Inference</title>
+<style>
+  :root{
+    --bg:#f6f8fb; --card:#ffffff; --ink:#1b2432; --muted:#5c6675;
+    --accent:#2f5bd9; --accent-soft:#e8edfb; --teal:#0d8a6d; --teal-soft:#e3f4ee;
+    --border:#dde3ec; --th-bg:#eef1f7; --code-bg:#f3f5f9;
+    --topbar-bg:rgba(255,255,255,.85); --shadow:0 2px 14px rgba(16,30,60,.10);
+  }
+  html[data-theme="dark"]{
+    --bg:#0f1420; --card:#171e2d; --ink:#e8ecf4; --muted:#9aa6ba;
+    --accent:#6e95f5; --accent-soft:#1d2a47; --teal:#3dd6ae; --teal-soft:#0f2e26;
+    --border:#26314a; --th-bg:#1c2436; --code-bg:#131a29;
+    --topbar-bg:rgba(15,20,32,.88); --shadow:0 2px 14px rgba(0,0,0,.45);
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0; padding:0; background:var(--bg); color:var(--ink);
+       font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+       line-height:1.85; font-size:16px; transition:background .25s ease,color .25s ease}
+  .wrap{max-width:1180px; margin:0 auto; padding:0 28px}
+  .topbar{position:sticky; top:0; z-index:60; background:var(--topbar-bg);
+          backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+          border-bottom:1px solid var(--border); transition:background .25s ease}
+  .topbar .progress{position:absolute; left:0; bottom:-1px; height:2px; width:100%;
+                    background:var(--accent); transform:scaleX(0); transform-origin:0 50%;
+                    opacity:.9; pointer-events:none}
+  .topbar .inner{max-width:1180px; margin:0 auto; padding:10px 28px; display:flex; align-items:center; gap:14px}
+  .topbar .brand{font-weight:800; font-size:15px; color:var(--ink); text-decoration:none; white-space:nowrap}
+  .topbar .brand span{color:var(--accent)}
+  .topbar .links{display:flex; gap:14px; margin-left:auto; align-items:center}
+  .topbar a.jump{font-size:13px; color:var(--muted); text-decoration:none; white-space:nowrap}
+  .topbar a.jump:hover{color:var(--accent)}
+  .theme-toggle{border:1px solid var(--border); background:var(--card); color:var(--ink);
+                border-radius:8px; padding:4px 10px; font-size:12.5px; cursor:pointer}
+  .theme-toggle:hover{border-color:var(--accent)}
+  .lang-toggle{border:1px solid var(--border); background:var(--card); color:var(--ink);
+               border-radius:8px; padding:4px 10px; font-size:12.5px; cursor:pointer;
+               text-decoration:none; font-weight:700; white-space:nowrap}
+  .lang-toggle:hover{border-color:var(--accent); color:var(--accent)}
+  .topbar .linkbar{display:none}
+  @media (max-width:860px){
+    .topbar a.jump{display:none}
+    .topbar .inner{flex-wrap:wrap; gap:8px 10px; padding:9px 18px 8px}
+    .topbar .links{gap:8px}
+    .topbar .linkbar{display:flex; order:3; width:100%; gap:8px; overflow-x:auto;
+                     scrollbar-width:none; -ms-overflow-style:none; padding:2px 0 3px;
+                     margin:0; -webkit-overflow-scrolling:touch}
+    .topbar .linkbar::-webkit-scrollbar{display:none}
+    .topbar .linkbar a{flex:0 0 auto; font-size:12.5px; color:var(--muted); text-decoration:none;
+                       white-space:nowrap; padding:4px 11px; border:1px solid var(--border);
+                       border-radius:999px; background:var(--card)}
+    .topbar .linkbar a:hover,.topbar .linkbar a:focus-visible{color:var(--accent); border-color:var(--accent)}
+  }
+  header.hero{background:linear-gradient(135deg,#17233f 0%,#2f5bd9 58%,#167f85 100%);
+              color:#fff; padding:60px 0 52px; margin:0}
+  header.hero .kicker{font-size:13px; letter-spacing:.18em; text-transform:uppercase; opacity:.85; font-weight:600}
+  header.hero h1{font-size:33px; line-height:1.35; margin:14px 0 10px; font-weight:800}
+  header.hero .subtitle{font-size:17px; opacity:.92; max-width:930px}
+  header.hero .meta{margin-top:22px; font-size:13.5px; opacity:.9; display:flex; flex-wrap:wrap; gap:8px 22px}
+  header.hero .meta a{color:#d7e5ff; text-decoration:none}
+  .pill{display:inline-block; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.28);
+        padding:2px 12px; border-radius:999px; font-size:12.5px; margin:0 6px 6px 0}
+  .toc{background:var(--card); border:1px solid var(--border); border-radius:12px;
+       padding:22px 28px; margin:36px auto; max-width:940px}
+  .toc ol{margin:0; padding-left:22px; columns:2; column-gap:40px}
+  .toc li{margin:4px 0; font-size:14.5px}
+  .toc a{color:var(--accent); text-decoration:none}
+  section{margin:56px 0}
+  h2.sec{font-size:26px; font-weight:800; margin:0 0 6px; padding-bottom:10px; border-bottom:3px solid var(--accent); display:inline-block}
+  .sec-no{font-size:13px; color:var(--accent); font-weight:700; letter-spacing:.14em; text-transform:uppercase; margin-bottom:4px}
+  h3{font-size:19px; margin:32px 0 10px; font-weight:700}
+  h4{font-size:16.5px; margin:22px 0 8px; font-weight:700}
+  p{margin:10px 0}
+  .lead{font-size:17px; color:#38404f}
+  html[data-theme="dark"] .lead{color:#c6cedd}
+  strong{font-weight:700}
+  .muted{color:var(--muted)}
+  abbr[title]{text-decoration:underline dotted; cursor:help; text-decoration-color:var(--accent)}
+  .note{background:var(--accent-soft); border-left:4px solid var(--accent);
+        border-radius:0 10px 10px 0; padding:13px 20px; margin:16px 0; font-size:15px}
+  .takeaway{background:var(--teal-soft); border-left:4px solid var(--teal);
+            border-radius:0 10px 10px 0; padding:13px 20px; margin:16px 0; font-size:15px}
+  .kv{display:grid; grid-template-columns:repeat(auto-fit,minmax(205px,1fr)); gap:14px; margin:18px 0}
+  .kv .item{background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px 18px}
+  .kv .k{font-size:12.5px; color:var(--muted); font-weight:600; letter-spacing:.04em}
+  .kv .v{font-size:16.5px; font-weight:700; margin-top:2px}
+  .kv .v small{font-weight:400; color:var(--muted); font-size:12.5px; display:block}
+  .math{background:var(--code-bg); border:1px solid var(--border); border-radius:10px;
+        padding:14px 22px; margin:14px auto; max-width:880px; text-align:center; overflow-x:auto}
+  .math .katex-display{margin:0}
+  .math>.katex{font-size:1.06rem}
+  p .katex, li .katex{font-size:1em}
+  figure.fig{margin:20px 0 8px; padding:0}
+  figure.fig img{display:block; margin:0 auto; max-width:100%; height:auto;
+                 border:1px solid var(--border); border-radius:8px; background:#fff; cursor:zoom-in}
+  figure.fig figcaption{margin:0; padding:9px 2px 0; border-top:1px solid var(--border);
+                        font-size:13px; line-height:1.72; color:var(--muted)}
+  figure.fig figcaption b{color:var(--ink); font-weight:600}
+  figure.fig figcaption .zh{display:block; margin-top:5px; color:#333c4b; font-size:14px}
+  html[data-theme="dark"] figure.fig figcaption .zh{color:#cdd5e3}
+  figure.fig figcaption .pgref{display:block; margin-top:6px; font-size:11.5px; color:var(--muted); opacity:.8}
+  .zoom-hint{font-size:12px; color:var(--muted); text-align:center; margin:4px 0 0; opacity:.85}
+  .lightbox{position:fixed; inset:0; z-index:200; background:rgba(5,10,23,.92);
+            display:none; align-items:center; justify-content:center; flex-direction:column; padding:20px}
+  .lightbox.open{display:flex}
+  .lightbox img{max-width:96vw; max-height:86vh; object-fit:contain; border-radius:6px; background:#fff}
+  .lightbox .lb-cap{color:#dfe6f5; font-size:13.5px; margin-top:14px; max-width:900px; text-align:center}
+  .lightbox .lb-close{position:absolute; top:18px; right:28px; color:#fff; font-size:34px; line-height:1;
+                      cursor:pointer; opacity:.8; background:none; border:none}
+  .lightbox .lb-close:hover{opacity:1}
+  table.data{border-collapse:collapse; margin:0 auto; font-size:13.5px; line-height:1.5; background:var(--card); width:100%}
+  table.data caption{caption-side:top; text-align:left; font-weight:700; font-size:14px; padding:10px 4px; color:var(--ink)}
+  table.data th{background:var(--th-bg); border:1px solid var(--border); padding:7px 11px; font-weight:700; white-space:nowrap}
+  table.data td{border:1px solid var(--border); padding:6px 11px; text-align:center; white-space:nowrap}
+  table.data td:first-child, table.data th:first-child{text-align:left}
+  table.data.wrap td{white-space:normal; text-align:left; vertical-align:top}
+  table.data.wrap th{white-space:normal}
+  table.data.wrap td:first-child{font-weight:600}
+  table.data tr.hl td{background:#eef3ff; font-weight:700}
+  html[data-theme="dark"] table.data tr.hl td{background:#23304f}
+  table.data tbody tr:nth-child(even):not(.hl) td{background:#fafbfd}
+  html[data-theme="dark"] table.data tbody tr:nth-child(even):not(.hl) td{background:#141b29}
+  .tbl-wrap{overflow-x:auto; margin:14px 0; border-radius:10px}
+  .tbl-wrap .data{border:1px solid var(--border)}
+  .tbl-note{font-size:13.5px; color:var(--muted); margin:8px 0 14px; text-align:center}
+  ul.tight{margin:8px 0; padding-left:22px}
+  ul.tight li{margin:5px 0}
+  .back-top{position:fixed; right:26px; bottom:30px; z-index:90; width:44px; height:44px; border-radius:50%;
+            background:var(--accent); color:#fff; border:none; font-size:20px; cursor:pointer;
+            box-shadow:var(--shadow); display:none}
+  .back-top.show{display:block}
+  .back-top:hover{filter:brightness(1.1)}
+  footer{margin-top:70px; padding:34px 0 50px; border-top:1px solid var(--border);
+         color:var(--muted); font-size:13.5px; text-align:center}
+  @media print{
+    .topbar,.back-top,.theme-toggle,.lang-toggle,.lightbox,.topbar .progress,.topbar .linkbar{display:none!important}
+    body{background:#fff; color:#000}
+    figure.fig{break-inside:avoid}
+    .tbl-wrap{break-inside:avoid}
+    a{color:#000; text-decoration:none}
+  }
+  @media (max-width:760px){
+    body{font-size:15px}
+    header.hero h1{font-size:25px}
+    .toc ol{columns:1}
+    .math{font-size:14px}
+    .wrap{padding:0 18px}
+  }
+</style>
+</head>
+<body>
+<nav class="topbar">
+  <div class="inner">
+    <a class="brand" href="#top">MiniMax-M4<span>·精读</span></a>
+    <div class="links">
+      <a class="jump" href="#s1">速览</a>
+      <a class="jump" href="#s2">Attention</a>
+      <a class="jump" href="#s3">Kernel</a>
+      <a class="jump" href="#s4">Inference</a>
+      <a class="jump" href="#s5">架构与训练</a>
+      <a class="jump" href="#s6">后训练</a>
+      <a class="jump" href="#s7">评测</a>
+      <a class="jump" href="#s8">点评</a>
+      <a class="jump" href="#s9">术语</a>
+      <a class="lang-toggle" href="en.html" title="Read in English" onclick="try{localStorage.setItem('pr-lang','en')}catch(e){}">EN</a>
+      <button class="theme-toggle" aria-label="切换深色/浅色" title="切换深色/浅色">🌓</button>
+    </div>
+    <div class="linkbar" aria-label="章节导航">
+      <a href="#s1">速览</a><a href="#s2">Attention</a><a href="#s3">Kernel</a>
+      <a href="#s4">Inference</a><a href="#s5">架构与训练</a><a href="#s6">后训练</a>
+      <a href="#s7">评测</a><a href="#s8">点评</a><a href="#s9">术语</a>
+    </div>
+  </div>
+  <div class="progress" id="readProgress" aria-hidden="true"></div>
+</nav>
+<header class="hero" id="top">
+  <div class="wrap">
+    <div class="kicker">Paper Reading Notes · Technical Report 2026</div>
+    <h1>MiniMax-M4: Scaling Model Intelligence<br>Under Compute Constraints</h1>
+    <div class="subtitle">重点精读 MSA2 与推理栈：稀疏 Attention 如何同时变成更小的 KV、更高的算术强度、可调度的 SSD 预取，以及可扩展的解码系统。</div>
+    <div class="meta">
+      <span>作者：MiniMax</span>
+      <span>原文：MiniMax-M4 Technical Report · 78 页</span>
+      <span>合集：<a href="../../index.html">Paper Reading Collection</a></span>
+      <span>阅读重点：§2.1、§3.1、§3.3 及相关附录证据</span>
+    </div>
+    <div style="margin-top:18px"><span class="pill">MSA2</span><span class="pill">Shared-KV MQA</span><span class="pill">MFlashKV</span><span class="pill">AFD</span><span class="pill">Fast MegaEngine</span><span class="pill">DSpark</span><span class="pill">1M Context</span></div>
+  </div>
+</header>
+<div class="wrap">
+<nav class="toc">
+  <h2>阅读导航</h2>
+  <ol>
+    <li><a href="#s1">速览：论文真正优化什么</a></li>
+    <li><a href="#s2">MSA2：选择、压缩与 lookahead</a></li>
+    <li><a href="#s3">Kernel：稀疏如何变成高吞吐</a></li>
+    <li><a href="#s4">Inference：SSD、AFD、功耗与 megakernel</a></li>
+    <li><a href="#s5">多模态、优化器与长上下文训练</a></li>
+    <li><a href="#s6">后训练与 RL 系统</a></li>
+    <li><a href="#s7">标准评测与真实任务</a></li>
+    <li><a href="#s8">技术点评、边界与待补测</a></li>
+    <li><a href="#s9">术语速查</a></li>
+  </ol>
+</nav>
+
+<section id="s1">
+  <div class="sec-no">01 · Overview</div>
+  <h2 class="sec">速览：论文真正优化什么</h2>
+  <p class="lead">MiniMax-M4 是一个 <strong>2.74T 总参数、66B 激活参数、1M-token context</strong> 的原生多模态 MoE。它最值得读的不是“又一个 sparse attention”，而是一个闭环：<strong>模型结构决定可缓存与可调度的数据单位，kernel 决定这些单位是否高效，serving 再把计算、通信和存储重叠起来。</strong></p>
+  <div class="kv">
+    <div class="item"><div class="k">模型规模</div><div class="v">2.74T / 66B<small>总参数 / 每 token 激活参数</small></div></div>
+    <div class="item"><div class="k"> backbone</div><div class="v">68 层 · hidden 7,168<small>所有 Attention 层均为 MSA2</small></div></div>
+    <div class="item"><div class="k">主 Attention</div><div class="v">128 Q heads · 1 KV head<small>head dim 256；value 为 192 维</small></div></div>
+    <div class="item"><div class="k">长上下文选择</div><div class="v">128 × 16 = 2,048<small>每 query 的块数 × 每块 token 数</small></div></div>
+    <div class="item"><div class="k">报告的服务结果</div><div class="v">1,589 tps/chip<small>Ascend 950DT，100 tps/user 时</small></div></div>
+  </div>
+  <p>Figure 1 同时给出能力与服务效率。右侧的关键不是“国产芯片绝对算力更强”，恰恰相反：论文列出 950DT 相对 GB300 只有 <strong>0.50× HBM 容量/带宽、0.20× FP8 峰值、0.13× FP4 峰值</strong>，但 M4 仍在该配置下达到 1,589 tps/chip。作者借此论证架构与系统协同可以弥补硬件规格差距。</p>
+  <figure class="fig">
+    <img src="figs/fig1.png" alt="MiniMax-M4 在六项智能体基准及 Ascend 950DT 服务效率上的结果">
+    <figcaption>
+      <b>Figure 1:</b> Overview of MiniMax-M4 agentic performance and serving efficiency. (a) M4 sets a new open-weight state of the art across six core agentic benchmarks, closely approaching frontier proprietary models and surpassing them in certain domains. (b) Our architecture enables the 2.7T M4 on Huawei Ascend 950DT to match smaller peer models on NVIDIA’s flagship GPUs. With 0.50× GB300’s HBM capacity/bandwidth and 0.13× its FP4 peak computation (inset), M4 reaches 1,589 tps/chip at 100 tps/user, matching GB300 peers and beating all GB200 baselines².
+      <span class="zh">左图是作者汇总的能力对比，右图是特定 serving 配置下的每用户速度与每芯片总吞吐。NVIDIA GB200/GB300 对照数据来自 SemiAnalysis InferenceX；这不是同一硬件上的受控消融，也不能分解为某一项 Attention 技术独立贡献的加速。</span>
+          <span class="pgref">报告 p.1</span>
+    </figcaption>
+  </figure>
+  <p class="zoom-hint">💡 点击任意图片可查看 300 DPI 原图，再次点击空白处或按 Esc 关闭。</p>
+  <div class="note"><b>读数约定：</b>本页数字均以论文原文为准；凡依据论文配置进行加总、单位换算或理论分析的内容，均显式标为「<b>整理</b>」「<b>推算</b>」。论文自报结果不等于本页独立复现。1M 在论文 TopK 候选数口径下对应 \(2^{20}\) 个 token；涉及十进制存储量时会另行注明。Figure 6 的“吞吐”是 kernel 有效 TFLOP/s，Figure 1 是端到端 serving tokens/s，两者不可混用。</div>
+  <div class="tbl-wrap">
+  <table class="data wrap">
+    <caption>核心主张与证据边界（本页整理）</caption>
+    <thead><tr><th>主张</th><th>论文给出的证据</th><th>不能直接推出什么</th></tr></thead>
+    <tbody>
+      <tr><td>MSA2 kernel 更高效</td><td>相对 MSA：BF16 forward 3.98×、backward 1.54×；FP8 prefill 4.48×、decode 8.00×</td><td>不包含 indexer 与 TopK，也不是整层或整模型加速比</td></tr>
+      <tr><td>长历史可放到 SSD</td><td>lookahead 提前两层给出真实块选择；GPU 异步 I/O 与计算重叠</td><td>不是“任何 SSD 都不掉速”；晚到的读取仍会让 Attention 等待</td></tr>
+      <tr><td>小 batch 与大并发采用不同系统</td><td>Fast MegaEngine 面向小 batch；AFD 面向非 supernode 的并发 decode</td><td>不能把两套设计的资源配比和收益简单叠加</td></tr>
+      <tr><td>推理效率与能力共同提升</td><td>标准 benchmark、真实任务与 Figure 1 服务结果</td><td>主表使用 Max effort，并非跨模型等 token、等延迟或等成本比较</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="s2">
+  <div class="sec-no">02 · Attention Mechanism</div>
+  <h2 class="sec">MSA2：选择、压缩与 lookahead</h2>
+  <p class="lead">MSA2（Lai et al., 2026b）沿用 MSA（Lai et al., 2026a）的双分支范式：<strong>Index Branch 用廉价表示决定“读哪些块”，Main Branch 对选中的原始 token 做精确 softmax Attention。</strong>因此“稀疏”发生在主注意力访问集合上，而不是把 softmax 换成近似线性注意力。</p>
+  <figure class="fig">
+    <img src="figs/fig3.png" alt="M4 的 MSA2 与 MoE 架构，包括共享 KV、旋转自由 value、压缩 indexer 和两层 lookahead">
+    <figcaption>
+      <b>Figure 3:</b> Overview of M4 architecture. Text embeddings and MiniMax ViT features are processed by stacked MSA2 and MoE layers. For 𝑛≥2, the Main Branch performs sparse attention on 𝑥𝑛, while the lookahead Index Branch uses 𝑥′ 𝑛−2, compresses index keys by 4×, and selects top-𝑘 attention blocks. The MoE router combines shared and routed experts, routing each text token to its selected experts and applying block-wise expert-choice routing to visual tokens.
+      <span class="zh">左：层间虚线把第 \(n-2\) 层 Attention 后、MoE 前的残差送给第 \(n\) 层 indexer。中：128 个 query head 共享一份 KV，key 仅前 64 维做 RoPE，value 只取后 192 个非旋转维。右：index key 每 4 个压缩为 1 个，再对 16-token block 做 TopK。上方 MoE 对文本采用 token-choice，对视觉采用 block-wise expert-choice。</span>
+          <span class="pgref">报告 p.5</span>
+    </figcaption>
+  </figure>
+  <h3>2.1 把配置落到具体张量</h3>
+  <div class="tbl-wrap">
+  <table class="data wrap">
+    <caption>MSA2 与 backbone 配置（论文 §2、§4.2）</caption>
+    <thead><tr><th>组件</th><th>配置</th><th>系统含义</th></tr></thead>
+    <tbody>
+      <tr><td>Backbone</td><td>68 层，hidden size 7,168；前 4 层为 dense FFN</td><td>所有 68 层 Attention 都使用 MSA2；其余为 MoE 层</td></tr>
+      <tr><td>Main Branch</td><td>\(H_q=128\)，\(H_{kv}=1\)，\(d_k=256\)，\(d_v=192\)</td><td>128 个 query head 共享块选择与同一 KV 向量</td></tr>
+      <tr><td>稀疏集合</td><td>\(B_k=16\)，\(k=128\)，预算 \(T=kB_k=2,048\)</td><td>细粒度选择，同时保持 4 KiB KV 页与较大计算 tile 解耦</td></tr>
+      <tr><td>Index Branch</td><td>16 个 index query heads、1 个 index key head，\(d_I=128\)</td><td>每 8 个主 query head 对应一个 index head 的训练分组</td></tr>
+      <tr><td>索引压缩</td><td>每 4 个 index key 加权压缩为 1 个</td><td>每个 16-token block 只剩 4 个压缩 key；主 KV 不压缩</td></tr>
+      <tr><td>Lookahead</td><td>\(m=2\)，前两层不使用 lookahead</td><td>为 indexer、通信和 SSD 预取留下两个 MoE 与一个 Attention 的窗口</td></tr>
+      <tr><td>MoE</td><td>384 routed experts，top-4，另有 1 个 shared expert；FFN intermediate 5,120</td><td>推理系统需要同时照顾小 Attention batch 与大 expert batch</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>2.2 Shared-KV MQA：一个 256 维向量同时支撑 key 与 value</h3>
+  <p>每个 token、每层只缓存共享向量 \(\mathbf c_j\in\mathbb R^{256}\)。前 \(d_R=64\) 维经位置旋转后进入 key，后 192 维不旋转；value 只取非旋转部分：</p>
+  <div class="math">$$
+  \mathbf c_j=[\mathbf c_j^R;\mathbf c_j^N],\qquad
+  \mathbf k_j=[R_j\mathbf c_j^R;\mathbf c_j^N],\qquad
+  \mathbf v_j=\mathbf c_j^N\in\mathbb R^{192}.
+  $$</div>
+  <p>这比“key、value 各存一份”更省，也让 128 个 query head 在同一次 KV 读取上复用计算。论文称相对 MSA，每 token KV footprint 降低 <strong>4×</strong>，kernel arithmetic intensity 提升一个数量级以上，并减少 backward 的全局梯度累积流量。</p>
+  <p><strong>为什么不让 value 复用完整旋转后的 key？</strong>那样输出会继承绝对位置信息。DeepSeek-V4（DeepSeek-AI, 2026a）用 VO-RoPE 在输出端逆向旋转来抵消，但论文指出：BF16/FP8 中间表示会让两次旋转之间的舍入误差不可逆，尤其在 \(j=i\) 的自注意力位置。MSA2 直接从设计上取消逆旋转，保留 256 维 key 的表达力，同时不增加共享 KV footprint。</p>
+
+  <h3>2.3 16-token block：细粒度检索与连续 I/O 的折中</h3>
+  <p>Index Branch 为每个 query 选择 128 个块，所有 128 个主 query head 共享这个集合；Main Branch 对集合内 token 做精确 softmax：</p>
+  <div class="math">$$
+  \mathbf o_{h,i}=\sum_{j\in S_i}
+  \operatorname{softmax}_{j\in S_i}\!\left(\frac{\langle\mathbf q_{h,i},\mathbf k_j\rangle}{\sqrt{256}}\right)\mathbf v_j,
+  \qquad |S_i|=128\times16=2,048.
+  $$</div>
+  <p>序列首块与 query 的 local blocks 被强制纳入。MSA 原来使用 \(B_k=128,k=16\)，总预算同样是 2,048 token；MSA2 改为 \(B_k=16,k=128\)，选择粒度细 <strong>8×</strong>。之所以能这样做，是因为大 Q/KV head ratio 已能沿 query-head 维形成高复用计算，不再依赖大块来填满矩阵单元。</p>
+  <p>在 1M context 下，候选块数为 \(2^{20}/16=65,536\)，主 Attention 名义上只访问约 <strong>0.2%</strong> 的上下文。若退到 token-level \(B_k=1\)，TopK 候选数、block ID 位宽与零散 I/O 都会上升；16-token block 则保留连续传输单位。</p>
+
+  <h3>2.4 压缩多头 indexer：检索用压缩 key，主注意力仍读原始 KV</h3>
+  <p>如果 indexer 对每个位置都扫描完整 key sequence，索引本身仍会引入平方级计算。MSA2 对每个文档内连续 4 个 index key 做学习式加权压缩（DeepSeek-AI, 2026a；Qiu et al., 2026）：</p>
+  <div class="math">$$
+  \bar{\mathbf k}^{I}_{W}=\sum_{j\in W}w_j\mathbf k^I_j,\qquad
+  w_j=\frac{\exp(\hat{\mathbf q}^{\top}\mathbf k^I_j/\sqrt{128})}
+  {\sum_{t\in W}\exp(\hat{\mathbf q}^{\top}\mathbf k^I_t/\sqrt{128})}.
+  $$</div>
+  <p>随后，一个 block 的分数是 16 个 index heads 与其 4 个压缩窗口表示之间的最大 scaled dot product，再对 block 分数取 TopK。推理评分只需要矩阵乘法与 max reduction，不必在打分路径上计算 exp。训练时 Index Branch 与 backbone  detach，使用 KL loss 让每个 index head 对齐其对应 8 个主 query head 在已选 token 上的平均注意力分布。</p>
+  <div class="note"><b>共享选择的取舍：</b>128 个主 head 共用同一组 block，是降低索引、TopK 和 KV I/O 的关键；但它也把 head-specific retrieval 约束到共同集合。indexer 的 16 个头与 max 评分用于保留检索多样性，论文未给出“共享块选择 vs 每头独立选择”的质量消融。</div>
+
+  <h3>2.5 Indexer lookahead：把“未来选块”变成可调度任务</h3>
+  <div class="math">$$
+  \mathbf x_n^I=
+  \begin{cases}
+  \operatorname{RMSNorm}_n(\mathbf x'_{n-2}), &amp; n\geq 2,\\
+  \operatorname{RMSNorm}_n(\mathbf x_n), &amp; n&lt;2.
+  \end{cases}
+  $$</div>
+  <p>第 \(n\) 层 indexer 使用第 \(n-2\) 层 Attention 后、MoE 前的状态，但参数仍属于第 \(n\) 层；Main Branch 仍使用本层输入 \(\mathbf x_n\)。这并非“提前算出最终 Attention”，只是<strong>提前算出块 ID</strong>。于是后续系统可以在真正进入第 \(n\) 层前完成索引计算、块 ID 传输和 KV 预取。MFlashKV 与 Fast MegaEngine 都建立在这一个依赖松弛上。</p>
+
+  <h3>2.6 KV 账本：1M 历史到底占多少</h3>
+  <p>论文给出布局与精度，但没有把总量写成一张表。以下为本页<strong>推算</strong>，用于理解设计量级，不是作者公布的实测 HBM 占用。</p>
+  <div class="tbl-wrap">
+  <table class="data wrap">
+    <caption>由论文配置推算的 KV 与索引量级</caption>
+    <thead><tr><th>项目</th><th>推算过程</th><th>结果与边界</th></tr></thead>
+    <tbody>
+      <tr><td>主 KV / token / layer</td><td>共享 256 维 × FP8 1 byte</td><td><strong>256 B</strong>；key 需要完整 256 维，value 从其中取 192 维</td></tr>
+      <tr><td>一个 KV block</td><td>16 token × 256 B</td><td><strong>4,096 B = 4 KiB</strong>，与论文 SSD 页对齐结论一致</td></tr>
+      <tr><td>1M 主 KV 历史</td><td>256 B × 68 layers × \(2^{20}\) tokens</td><td><strong>17 GiB / 序列</strong>；若按 \(10^6\) token，则为 17.408 GB（约 16.2 GiB）</td></tr>
+      <tr><td>压缩 index key / token / layer</td><td>128 维 × FP4 0.5 byte ÷ 4× 压缩</td><td><strong>16 B</strong>，以索引键确按 FP4 存储为条件</td></tr>
+      <tr><td>1M 压缩索引</td><td>16 B × 68 layers × \(2^{20}\) tokens</td><td><strong>约 1.06 GiB / 序列</strong>；不含 block scale、元数据与对齐填充</td></tr>
+      <tr><td>冷 miss 时单 query 选中 KV</td><td>128 blocks × 4 KiB / layer</td><td><strong>512 KiB / layer</strong>；68 层为 34 MiB，是全部选中块均 miss 的读取量上界，不是常驻 HBM 需求</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="tbl-note">未计入：量化 scale、allocator 元数据、pinned sink/local blocks、历史 KV cache 命中副本、请求调度余量及多副本。实际服务占用以 MFlashKV companion paper 与实现为准。</p>
+  <div class="takeaway"><b>机制小结：</b>MSA2 把“完整历史必须保留”和“本步只需读少量历史”分开：SSD 保存完整主 KV，HBM 保留紧凑索引与热状态，lookahead 提前决定下一批 4 KiB 页。稀疏 Attention 因而不再只是 FLOPs 优化，也变成内存层级与存储调度问题。</div>
+</section>
+<section id="s3">
+  <div class="sec-no">03 · Kernel &amp; Roofline</div>
+  <h2 class="sec">Kernel：稀疏如何变成高吞吐</h2>
+  <p class="lead">论文开篇就提醒：<strong>选更少 token，不代表 sparse attention 必然更快。</strong>如果 KV 复用低、MMA tile 填不满、mask/padding 过多，省下的有效 FLOPs 可能被低效执行吞掉。MSA2 的四个关键参数——Q/KV head ratio、head dimension、shared KV 与 block size——都在同时照顾数学和硬件。</p>
+
+  <h3>3.1 128:1 的 Q/KV 比：用一次 KV 读取喂饱更多矩阵计算</h3>
+  <p>令 \(T=kB_k\)，\(G=H_q/H_{kv}\)。两次 Attention 矩阵乘的有效计算量为：</p>
+  <div class="math">$$
+  F_{\mathrm{MMA}}=2H_qNT(d_k+d_v),\qquad
+  \frac{F_{\mathrm{MMA}}}{IO}\approx\frac{2G(d_k+d_v)}{s_{KV}}
+  \quad\text{（selected KV reads 主导时）}.
+  $$</div>
+  <p>128 个 query heads 沿 score matrix 的行维打包，共享相同 KV block。这样，\(G=128\) 同时提高 KV reuse 和 MMA tile 利用率。按论文近似模型，FP8 shared-KV 每选中 token 为 \(s_{KV}=256\) B，因此本页<strong>推算</strong>：</p>
+  <div class="math">$$
+  \frac{F_{\mathrm{MMA}}}{IO_{KV}}\approx
+  \frac{2\times128\times(256+192)}{256}
+  =448\ \mathrm{FLOPs/byte}.
+  $$</div>
+  <p>这不是整层实测 arithmetic intensity——它忽略 query/output 流量、indexer、TopK、softmax 和跨 query 去重；它解释的是<strong>为什么大 \(G\) 能把 Attention 从单纯 memory-bound 推向更高效的矩阵计算区</strong>。长上下文满预算时，单 query、单层两次矩阵乘约为 \(2\times128\times2048\times448\approx235\) MFLOP（本页推算）。</p>
+
+  <h3>3.2 256 维 head：用更多 MMA 工作摊薄 softmax exp</h3>
+  <p>矩阵单元变快后，SFU 的指数运算可能成为瓶颈。每个 score 的指数运算所对应的矩阵工作为：</p>
+  <div class="math">$$
+  \frac{F_{\mathrm{MMA}}}{N_{\exp}}=2(d_k+d_v)=2(256+192)=896\ \mathrm{FLOPs/exp}.
+  $$</div>
+  <p>增大 head dimension 可在不增加 exp 数量的情况下增加每次 score 的矩阵工作；但 backward 的片上操作数、中间结果与梯度累加器也会增大，过小 tile 反而伤害复用。256 是论文在 MMA/SFU 比例、backward tile 与 shared-KV reuse 之间选出的折中。</p>
+
+  <h3>3.3 Q-outer 遍历与 shared-KV gradient：小块选择仍用大计算 tile</h3>
+  <ul class="tight">
+    <li><strong>Q-outer / KV-inner：</strong>复用 \(Q,dO\)，在片上累积 \(dQ\)，但不同 query 对相同 KV 的梯度需要全局 atomic。</li>
+    <li><strong>KV-outer / Q-inner：</strong>KV 及梯度可在 block 内复用，但 \(Q,dO\) 重读和 \(dQ\) 全局累积随 \(1/B_k\) 增长。</li>
+  </ul>
+  <p>在论文的内层操作数读取模型中，KV-outer 的重复 \(Q,dO\) 读取与 Q-outer 的 KV 读取之比为 \(G/B_k=128/16=8\)。因此 MSA2 选择 Q-outer，并通过 sparse gather 把多个 16-token 逻辑块装进更大的计算 tile。</p>
+  <p>其代价是 KV 梯度 atomic。shared-KV 让 kernel 在片上先合并 \(dK,dV\)，再只写一份共享梯度；相对分离 KV，atomic traffic 比例变为 \(d_k/(d_k+d_v)=256/448=4/7\)，即本页推算减少约 <strong>42.9%</strong> 的该项逻辑流量。注意这只是 atomic 分项，不是 backward 总流量降幅。</p>
+
+  <h3>3.4 TopK 也按硬件设计</h3>
+  <p>index key 压缩减少 indexer GEMM 和索引缓存，却<strong>不减少原始 block 候选数</strong>。1M context 仍有 65,536 个候选块。MSA2 使用 FP16 selection scores，将 order-preserving 16-bit 分数编码与 16-bit block ID 拼成一个 32-bit key，以原生 32-bit 比较和 subgroup reduction 同时处理分数与 ID。16-bit block ID 在 65,536 个候选下刚好够用。</p>
+  <figure class="fig">
+    <img src="figs/fig6.png" alt="QSA、GLM DSA、DeepSeek V4 CSA、MSA 和 MSA2 的相对稀疏注意力 kernel 吞吐">
+    <figcaption>
+      <b>Figure 6:</b> Relative sparse attention kernel TFLOP/s for QSA, GLM DSA, DeepSeek-V4-Pro Compressed Sparse Attention (CSA), MSA, and MSA2 (MSA = 1×). Left: BF16 training. Right: FP8 prefill and decode.
+      <span class="zh">MSA2 相对 MSA 的有效 kernel TFLOP/s：BF16 forward 3.98×、backward 1.54×、FP8 prefill 4.48×、FP8 decode 8.00×。各方法保留原生 head 配置；计时只含 Attention kernel，明确排除 indexer 与 TopK。它证明的是核心 kernel 效率，不是完整 MSA2 模块或 serving 的同比加速。</span>
+          <span class="pgref">报告 p.12</span>
+    </figcaption>
+  </figure>
+
+  <h3>3.5 QAT 让稀疏选择和低精度在训练时就对齐</h3>
+  <p>从 1M-token mid-training 起，QAT 贯穿 SFT 与 RL，训练 forward、RL rollout 和部署共享量化方案：</p>
+  <ul class="tight">
+    <li>routed expert linear：block-scaled FP4；支持的 attention projection 与 shared-expert linear 纳入 FP8。</li>
+    <li>sparse attention：FP8 E4M3 QKV，无 block scaling。</li>
+    <li>index query/key：block-scaled FP4，反量化后用 BF16 计算分数，使训练中的块选择直接暴露于索引量化误差。</li>
+    <li>value gradient：重放 scaling statistics，并用重算 score、log-sum-exp 重建概率操作数，匹配 forward 的 FP8 舍入；思路与 Attn-QAT（Zhang et al., 2026a）相近。</li>
+  </ul>
+  <p>位置编码方面，24K→192K→1M 使用 YaRN（Peng et al., 2024） rescale rotary frequencies；Main 与 Index Branch 共享频率。论文省略 YaRN 的 attention temperature scaling，因为 MSA2 每 query 选中的 token 数不随 context 总长增长。</p>
+
+  <h3>3.6 训练侧同样要把索引、KV 通信和 backward 重叠</h3>
+  <p>MagiSparse 基于 MagiAttention（Tao and Huang, 2025），针对 indexer–sparse–KL 的依赖图做 context parallelism，不做 token padding，并利用两分支各自不依赖 remote history 的阶段隐藏通信。</p>
+  <figure class="fig">
+    <img src="figs/fig9.png" alt="MSA2 forward 和 backward 中 Index 与 Main 分支的计算通信重叠">
+    <figcaption>
+      <b>Figure 9:</b> Communication–computation overlap within MSA2 in the forward and backward passes.
+      <span class="zh">Forward：index-K exchange 与 Main Q/K/V projection 重叠，main-KV exchange 与 index scoring + TopK 重叠。Backward：一支做 history exchange 或梯度 reduction 时，另一支执行反向计算。这里的核心不是“通信消失”，而是用依赖无关工作填满通信窗口。</span>
+          <span class="pgref">报告 p.17</span>
+    </figcaption>
+  </figure>
+  <p>在 combined-1F1B 中，indexer KL backward 只依赖 forward tensors 和已保存统计量，因此可以提前于下游 Attention 梯度到达执行。KL backward prefetch 将 K/KV exchange 移去与 MLP forward 重叠，将 sparse replay + KL backward 移去与 MoE dispatch-backward 重叠。</p>
+  <figure class="fig">
+    <img src="figs/fig10.png" alt="KL backward prefetch 前后 combined 1F1B 调度对比">
+    <figcaption>
+      <b>Figure 10:</b> KL backward prefetch enables computation–communication overlap in 1F1B scheduling; timings are schematic, and dashed boxes mark exposed waits.
+      <span class="zh">上图的 KV wait 和 MoE 依赖使 Attention recompute/backward 后移；下图把可提前的 recompute、KV exchange 和 KL backward 前置。该图是调度示意，未给出独立加速百分比。</span>
+          <span class="pgref">报告 p.18</span>
+    </figcaption>
+  </figure>
+  <div class="takeaway"><b>从模型到 kernel 的共同主题：</b>细粒度逻辑块不强迫细粒度计算 tile；共享 KV 不只省 HBM，也改变 backward 梯度路径；indexer 不只是一个网络附件，其计算、TopK 和通信都被纳入 roofline 与调度设计。</div>
+</section>
+
+<section id="s4">
+  <div class="sec-no">04 · Inference Systems</div>
+  <h2 class="sec">Inference：SSD、AFD、功耗与 megakernel</h2>
+  <p class="lead">报告不是用一个“推理引擎”覆盖所有场景，而是按瓶颈拆分：<strong>超节点上减少关键路径工作；长 context 用 MFlashKV 扩 KV 层级；非超节点并发 decode 用 AFD 调 batch；小 batch 用 Fast MegaEngine 消固定开销；持续 prefill 则直接面对功耗墙。</strong></p>
+
+  <h3>4.1 国产超节点：三项优化分别改哪里</h3>
+  <div class="tbl-wrap">
+  <table class="data wrap">
+    <caption>Zhenwu M890 与 Ascend 950DT 上的 kernel / 部署优化</caption>
+    <thead><tr><th>优化</th><th>机制</th><th>论文报告收益</th></tr></thead>
+    <tbody>
+      <tr><td>Speculative online softmax</td><td>TopK 按 indexer 分数降序输出，首个 block 通常已含真实最大值；先跳过逐 block max reduction 与 output rescale，遇新最大值再回退完整 online update</td><td>MSA2 kernel 约 <strong>+10%</strong> 加速；回退保持数值路径</td></tr>
+      <tr><td>独立放置两层 lookahead indexer</td><td>超节点通信已很快，overlap 通信的收益有限；把 indexer 拆到独立设备组，与主模型 forward 并行</td><td>端到端 latency 约 <strong>−10%</strong>，throughput 损失 <strong>&lt;2%</strong></td></tr>
+      <tr><td>TP GEMM 计算通信融合</td><td>QK GEMM 融合 RMSNorm、RoPE、FP8 quantization 与 KV 写入；O GEMM 融合 reduce-scatter，避免 HBM 往返和独立 kernel launch</td><td>端到端 latency 约 <strong>−8%</strong></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>speculative softmax 的数学依据是：只要 numerator 与 denominator 共用参考值 \(m\)，softmax 结果就与 \(m\) 是否为真实最大值无关。工程依据则是 indexer 高分块与主 Attention 高分块高度重合。前者保证可回退的算法路径，后者决定回退是否足够少。</p>
+
+  <h3>4.2 MFlashKV：完整历史在 SSD，当前工作集提前到 HBM</h3>
+  <p>多轮 agent 的稀疏选择会变化，因此不能只保留上一次选中的 KV；完整历史仍需保存。MFlashKV 的 SSD-backed 配置把完整历史放在本地或远端 SSD，HBM 只保留活跃 session 的压缩索引、pinned sink/local blocks 与缓存的历史 KV。</p>
+  <figure class="fig">
+    <img src="figs/fig11.png" alt="MFlashKV 利用两层 lookahead 将 SSD 异步读取与主模型计算重叠">
+    <figcaption>
+      <b>Figure 11:</b> MFlashKV execution timeline. The lookahead indexer selects blocks for layer 𝑛 during layer 𝑛−2. Separate I/O submission and completion kernels overlap asynchronous SSD reads with intervening computation, making selected KV available before attention consumes it. No I/O polling kernel remains resident while reads are in flight.
+      <span class="zh">第 \(n-2\) 层的 MoE 阶段已经算出第 \(n\) 层 Idx，随后 Submit 发起 SSD 读取；中间还有第 \(n-1\) 层 Attention/MoE 可以覆盖传输。Complete 是独立短 kernel，负责确认完成与数据可见性，不让 polling kernel 常驻占用计算资源。</span>
+          <span class="pgref">报告 p.21</span>
+    </figcaption>
+  </figure>
+  <ol>
+    <li><strong>Cache planning：</strong>使用真实 lookahead block selection，而不是预测访问；在每个 request/layer 内跨 query 去重，处理 cache hit，为缺失历史块预留 HBM slot。</li>
+    <li><strong>Prefill warm：</strong>用 prefill 的选择预热 decode cache，降低首轮 decode miss traffic。</li>
+    <li><strong>统一位：</strong>压缩索引常驻 HBM；主 KV 的分配与读取统一为 4 KiB block，slot 保护到最后一次 Attention 使用结束。</li>
+    <li><strong>GPU-driven async I/O：</strong>submission kernel 发出本地/远端 SSD 批量请求后返回，completion kernel 在消费前验证完成；两端都不需要 per-I/O CPU 处理。</li>
+  </ol>
+  <div class="note"><b>“不牺牲延迟”的条件：</b>Attention 只有在所有选中块 ready 后才启动。若 SSD 读取超过 lookahead 窗口，仍会产生 exposed wait，只是不会改变块选择或模型语义。本报告未展开 SSD 型号、命中率、I/O 带宽、并发和尾延迟；这些由 MFlashKV companion paper 承担。</div>
+
+  <h3>4.3 AFD：让 Attention 小 batch 与 FFN 大 batch 各自处于高效区</h3>
+  <p>在非 supernode 设备上，Attention 与 MoE colocation 会强迫二者共享 batch 与并行配置，但它们的高效工作点不同。Attention–FFN disaggregation（AFD）把它们拆成 GPU pools，通过 micro-batch pipeline 连接：多个 Attention rank 的小 micro-batch 聚合到固定宽度 FFN group，提高每个 expert 的 token 数。</p>
+  <p>对 routed expert，论文用 \(h=7,168,f=5,120\)、FP4 block scaling 推导算术强度：</p>
+  <div class="math">$$
+  I_{\mathrm{FFN}}(n_e)=\frac{6hfn_e}{3\beta_4hf+cn_e}
+  =\frac{I_{\max}n_e}{n_e+n_{1/2}}.
+  $$</div>
+  <p>当 \(n_e\ll n_{1/2}\) 时，expert weight traffic 主导，增加 token 几乎不同比增加 latency。提高聚合程度的三种方式是：增大每个 Attention rank 的请求 batch、扩宽 EP，或 AFD 将多个 Attention rank 聚合到固定 EP16 FFN group。AFD 避免前两者分别带来的 latency SLO 压力与通信 fan-out。</p>
+  <div class="math">$$
+  T_{\mathrm{interval}}=\max(T_A,T_F,T_C),\qquad
+  n_e^{\mathrm{AFD}}\approx\frac{bR_A}{12g}.
+  $$</div>
+  <p>其中 \(b\) 为每 Attention rank 的 micro-batch 请求数，\(R_A\) 为 Attention ranks，\(g\) 为 EP16 FFN groups。四项配套优化是：跨 micro-batch shared-expert fusion、small-batch MSA2 kernel、INT8 combine（相对 16-bit 减半 combine traffic）、两层容量/运行时平衡。</p>
+  <figure class="fig">
+    <img src="figs/fig12.png" alt="EP8、EP16、EP32 下 FFN 和 INT8 combine 的解析成本模型">
+    <figcaption>
+      <b>Figure 12:</b> Relative FFN and INT8 combine costs across EP widths. (a) Increasing EP width reduces the FFN–combine crossover load and stage time. (b) Expressing load per expert and dividing stage time by the local expert count reveal a common communication-limited crossover, before the FFN reaches its compute roofline. Wider EP thus shortens the stage time without increasing the useful per-expert token limit. Axes are normalized within each panel; absolute token counts and latency scales are omitted. Curves are analytical estimates using the fused activation-traffic accounting in Equation 19, rather than measurements.
+      <span class="zh">EP32 虽缩短 FFN stage，却没有提高有用的每 expert token 上限；combine 更早成为瓶颈。若 Attention 不同步变快，流水线仍受 \(T_A\) 限制；过小 Attention micro-batch 又会跌出高效区，因此论文选 EP16。<strong>这些曲线是解析估算，不是实测吞吐。</strong></span>
+          <span class="pgref">报告 p.24</span>
+    </figcaption>
+  </figure>
+
+  <h3>4.4 功耗墙：局部 kernel 成本还会影响后继 kernel 的频率</h3>
+  <p>当 memory stall 与 pipeline bubble 被消除后，持续 prefill 会先撞到 device power limit，而非理论 compute roofline。高功耗 QKV/output projection 从第一层就限制频率；MSA2 与 MoE grouped GEMM 起初接近 boost frequency，随后逐层降频。由于频率状态共享，前一个 kernel 的功耗会外溢为后一个 kernel 的 latency。</p>
+  <ul class="tight">
+    <li><strong>反直觉消融：</strong>用时长相同、但功耗受控的 placeholder 替代 projection，未改动的后继算子约快 10%；收益甚至超过直接移除 projection，说明“塑形功耗”可能比“删掉工作”更有利。</li>
+    <li><strong>不要靠关核或串行化躲功耗墙：</strong>这些做法使受限 kernel 自身 latency 增加约 60–150%，在作者测量中严格回退。</li>
+    <li><strong>能耗中心调优：</strong>通过 tile ordering、layout 与 cooperative reuse 降低 output projection 能耗，多层 prefill latency 近 −6%，过半收益来自后继 MSA2/MoE 的频率恢复。</li>
+    <li><strong>评测方法：</strong>候选 kernel 在 full-stage / end-to-end 范围测试，以 ABBA 顺序交织，记录实际频率；局部略慢但让后继提速的方案也可能被采用。</li>
+  </ul>
+  <div class="math">$$
+  P_{\mathrm{dyn}}\propto f_{\mathrm{clk}}^{\kappa},\quad \kappa&gt;2,
+  \qquad E_{\mathrm{op}}\propto P_{\mathrm{dyn}}/f_{\mathrm{clk}}
+  \propto f_{\mathrm{clk}}^{\kappa-1}.
+  $$</div>
+  <p>当通信处于关键路径时，论文反而会有意降低并发 compute stream 的资源使用，为关键路径保留频率余量。这里优化的是<strong>整条流水线的有效吞吐</strong>，不是每个 kernel 独立跑分。</p>
+
+  <h3>4.5 Fast MegaEngine：小 batch 下消除 launch、同步与权重读取开销</h3>
+  <p>小 batch decode 难以摊薄权重流量与固定执行开销。报告实现使用 8-way TP，将一层拆成 Attention-side 与 MoE-side 两个 persistent kernels，每个 GPU 一个 workgroup/CU；68 层形成 136 个 kernel 的 early-dependent-launch chain，indexer rank 为 137 个，整步重放为两张 captured execution graphs，中间无 host work。</p>
+  <figure class="fig">
+    <img src="figs/fig13.png" alt="Fast MegaEngine 单请求解码中的持久化 kernel 链与专用 indexer rank">
+    <figcaption>
+      <b>Figure 13:</b> Decoding timeline of the persistent kernel chain, illustrated for single-request decoding (𝐵= 1). From layer 2 on, each layer is two persistent kernels per GPU (outlined), chained by early kernel launch; hand-offs across GPUs are epoch-tagged records pushed into peer-mapped GPU memory (within a GPU also release/acquire counters and per-token stamps), and the tensor-parallel all-reduces (hatched boxes marked AR) run inside the kernels. Rank0 serves the Index Branch: in the kernels of layer 𝑛 it scores and selects the blocks of layer 𝑛+1 from 𝒙′ 𝑛−1 and pushes the block IDs to other ranks, whose attention kernel of layer 𝑛+1 prefetches exactly the selected KV blocks while its consumers normalize and project.
+      <span class="zh">本文实现中 Rank 0 保存 68 层 index projection 与压缩索引，Rank 1–7 跑 Main Branch。Rank 0 在第 \(n\) 层 kernel 内计算第 \(n+1\) 层 TopK；block IDs 提前写入对端 arena，主分支 producer 在取 KV 时，consumer 同时做 normalize/projection。</span>
+          <span class="pgref">报告 p.26</span>
+    </figcaption>
+  </figure>
+  <p>其关键工程细节包括：</p>
+  <ul class="tight">
+    <li>consumer thread groups 驱动 MMA，producer thread groups 通过 asynchronous bulk-copy engine 流式读取 weight pages 与 KV rows。</li>
+    <li>TP all-reduce 被改写为 kernel 内 reduce-scatter + all-gather；16-byte epoch-tagged records 直接推入 peer-mapped arena。</li>
+    <li>不使用 grid barrier、collective library 或 host synchronization；早完成的 workgroup 在前一 grid 排空时就能把 CU 交给后继 kernel。</li>
+    <li>专用 indexer rank 上，无 routed-expert 工作的 MoE workgroup 执行精确 top-128；前两层仍在关键路径上从本层输入选块。</li>
+  </ul>
+
+  <h3>4.6 DSpark：投机解码要随 policy 一起防止 draft 漂移</h3>
+  <p>M4 先训练一个 MTP 模块，随后换成 <strong>5 层 dense DSpark draft model</strong>（Cheng et al., 2026），从 1M 长上下文阶段到所有 post-training 阶段与主模型共同训练，但 draft loss 不反传进主模型。RL 中它复用 policy forward 的 backbone hidden states，并每步同步至 inference engines。</p>
+  <p>问题在于 target policy 持续更新，frozen draft 会逐渐失配。Rollout Anchor Replay（RAR）记录真实 speculative block 的 anchor，并在训练时重放这些位置；高熵、易拒绝的位置因此获得更多训练，而不是把预算均匀花在本来就容易接受的 token 上。</p>
+  <figure class="fig">
+    <img src="figs/fig27.png" alt="DSpark 在 frozen、联合训练和 RAR 联合训练下的期望接受长度">
+    <figcaption>
+      <b>Figure 27:</b> Expected acceptance length (EAL, including the bonus token) of DSpark over RL training steps on a coding RL task under a frozen draft model, joint training without Rollout Anchor Replay (RAR), and joint training with RAR.
+      <span class="zh">frozen draft 的 EAL 从前 10 步均值 4.42 降至末 10 步 4.23；普通 joint training 基本跟随 frozen baseline；RAR 将 EAL 保持在 4.4–4.6。EAL 含 bonus token，<strong>不是 4.5× 推理加速</strong>；图中也没有端到端 latency/throughput 对照。</span>
+          <span class="pgref">报告 p.52</span>
+    </figcaption>
+  </figure>
+
+  <h3>4.7 各技术到底优化哪一个指标</h3>
+  <div class="tbl-wrap">
+  <table class="data wrap">
+    <caption>Inference 技术地图（按论文口径整理）</caption>
+    <thead><tr><th>技术</th><th>主要瓶颈</th><th>证据 / 数字</th><th>适用边界</th></tr></thead>
+    <tbody>
+      <tr><td>MSA2 + MFlashKV</td><td>KV HBM 容量、长历史 I/O</td><td>4 KiB 页、两层 lookahead、异步 SSD I/O</td><td>尾延迟依赖命中率、SSD 与调度窗口；本报告未给完整分布</td></tr>
+      <tr><td>AFD</td><td>并发 decode 时 Attention / FFN batch 不匹配</td><td>解析模型支持 EP16 选择</td><td>面向非 supernode；Figure 12 非实测</td></tr>
+      <tr><td>Power-aware programming</td><td>持续 prefill 的共享降频状态</td><td>多层 prefill latency 近 −6%；placeholder 后继算子约 +10%</td><td>强依赖硬件功耗管理与流水线组合</td></tr>
+      <tr><td>Fast MegaEngine</td><td>小 batch 的 launch、同步、权重流量</td><td>8-way TP、136/137-kernel chain、专用 indexer rank</td><td>报告未在该节给独立端到端加速表</td></tr>
+      <tr><td>DSpark + RAR</td><td>RL 中 draft–target 分布漂移</td><td>EAL 保持 4.4–4.6</td><td>一个 coding RL task；EAL 不等于加速比</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+<section id="s5">
+  <div class="sec-no">05 · Architecture &amp; Training</div>
+  <h2 class="sec">多模态、优化器与长上下文训练</h2>
+  <p class="lead">Attention 与 serving 是主线，但它们依赖一组外围设计：视觉 token 决定序列组成，Muon 与 QK-Norm 影响 Attention 稳定性，长上下文课程决定 YaRN 与 QAT 何时介入，训练系统则要处理同样的通信与负载不均衡。</p>
+
+  <h3>5.1 原生多模态：统一时空 patch，再与文本交错</h3>
+  <p>图像与视频尺寸对齐到 28 的倍数。输入端将连续两帧与 \(14\times14\) 空间 patch 合并；32 层、约 631M 参数的 MiniMax ViT 使用 bidirectional segment attention 与 3D RoPE。视频每段最多 4 个 compressed frames，即最多 8 个采样帧，Attention 不跨 visual segment。</p>
+  <figure class="fig">
+    <img src="figs/fig4.png" alt="M4 图像和视频的统一时空编码、3D RoPE 与跨帧注意力">
+    <figcaption>
+      <b>Figure 4:</b> Vision pathway of M4. Images and video frames are resized to multiples of 28 pixels, grouped into 2×14×14 spatio-temporal patches, encoded by a 32-layer ViT with 3D RoPE, projected and merged 2 × 2 into language-model tokens, and interleaved with text.
+      <span class="zh">输入端两帧 temporal merge，输出端 \(2\times2\) spatial merge。相对每帧每 14×14 patch 一个 token，图像减少 4×、完整视频帧对减少 8×。每个 80 维视觉 Attention head 为 \(t,h,w\) 各分 26 个旋转维，剩余 2 维不旋转。</span>
+          <span class="pgref">报告 p.7</span>
+    </figcaption>
+  </figure>
+  <p>视觉 embedding 与文本按统一 1D position 进入语言 backbone。文本 token 采用 token-choice routing；视觉 token 采用 block-wise expert-choice，限制每个 expert 的视觉负载，并避免视觉分布扰动文本 router 的状态。</p>
+
+  <h3>5.2 Muon：按语义矩阵边界正交化，并修复小奇异值</h3>
+  <p>M4 使用 Muon（Jordan et al., 2024）配合 per-head QK-Norm。QKV projection 按 head 拆分、index-query projection 也按 head 拆分，MLP 的 gate/up 分开做正交化，再按各自矩阵尺寸 rescale。embedding、LM head、ViT 与非矩阵参数使用 AdamW。</p>
+  <p>默认 Polar Express 在少数早晚层无法把很小的归一化奇异值推到 1，更新 RMS 因此低于目标。M4 自定义 10 步 Newton–Schulz schedule，让 \(10^{-5}\) 量级的奇异值也接近 1，同时保持 1 附近的精度。</p>
+  <figure class="fig">
+    <img src="figs/fig5.png" alt="Polar Express、DeepSeek V4 和 M4 的奇异值映射比较">
+    <figcaption>
+      <b>Figure 5:</b> Left: the M4 schedule maps singular values as small as 10−5 close to 1. Right: precision around one is similar for all three schedules under TF32.
+      <span class="zh">左图强调小奇异值区间，M4 将 \(10^{-5}\) 到 1 的输入映射到接近 1；右图显示三种方案在 1 附近的 TF32 精度相近。它支撑的是优化器更新尺度，不是 Attention 检索质量。</span>
+          <span class="pgref">报告 p.10</span>
+    </figcaption>
+  </figure>
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/table3.png" alt="M4 十步 Newton-Schulz 迭代的逐步系数">
+    <figcaption>
+      <b>Table 3:</b> Coefficients of the 10-step Newton–Schulz schedule used in M4.
+      <span class="zh">附录 C 使用 \(X_k=a_kX_{k-1}+b_k(X_{k-1}X_{k-1}^{\top})X_{k-1}+c_k(X_{k-1}X_{k-1}^{\top})^2X_{k-1}\)。第 4–7 步共享系数，第 10 步回到 \((2,-1.5,0.5)\)。原表保留了全部逐步数值，便于复现。</span>
+          <span class="pgref">报告 p.77</span>
+    </figcaption>
+  </figure></div>
+
+  <h3>5.3 训练调度：MoE、Attention 与 ViT 的负载要分别平衡</h3>
+  <p>ViT 与 LLM backbone 解耦：ViT forward 先处理 global batch 的视觉输入，LLM 结束后再重算视觉激活并执行 ViT backward；ViT 计算与 LLM 参数 all-gather、gradient reduction 重叠。LLM 使用 interleaved combined-1F1B、EP 与 CP。</p>
+  <figure class="fig">
+    <img src="figs/fig7.png" alt="M4 interleaved combined-1F1B 训练调度与通信计算重叠">
+    <figcaption>
+      <b>Figure 7:</b> Overview of our training scheduler. (a) Interleaved combined-1F1B pipeline schedule for one training step with PP = 4, VPP = 2, and 8 micro-batches, where numbers denote micro-batch IDs. (b) Detailed view of the boxed forward-and-backward (F&amp;B) segment, illustrating the UltraEP replica operations and computation–communication overlap.
+      <span class="zh">上：4 路 PP、每 rank 2 个 virtual chunks、8 个 micro-batch 的调度。下：Attention forward/backward 与 DeepEP dispatch/combine 重叠，UltraEP replica weight sync 使用独立 copy-engine 路径。论文选择 selective recomputation 而非 activation offload，避免主机传输争抢 RDMA MoE 通信带宽。</span>
+          <span class="pgref">报告 p.15</span>
+    </figcaption>
+  </figure>
+  <p>UltraEP 根据每个 micro-batch/layer 的真实 post-gating load 复制热专家。M4 将 replica weight sync 移到配对的 Attention forward 期间，并将 replica gradient reduction 放到计算密集的 Attention backward 期间，以 DMA copy engines 降低对计算单元的干扰。</p>
+  <figure class="fig">
+    <img src="figs/fig8.png" alt="视觉编码器的样本级、图像级和 token 级三层负载均衡">
+    <figcaption>
+      <b>Figure 8:</b> Three-tier load balancing for the vision encoder, following one example through all tiers: DP-level sample reassignment, image-level LPT placement, and token-level ViT-CP for tail inputs. Each tier starts from the result of the previous one. Dashed lines mark the average load per rank. One bar per rank; each block is one input, labeled by its sample.
+      <span class="zh">第一层按 ViT cost 重分整个样本；第二层用 min-heap longest-processing-time-first 移动单张图像，成本近似 \(p+\alpha p^2\)；第三层只对尾部严重的输入动态开启 ViT-CP。图中 max/mean &gt; 1.5 是示例开关条件，避免静态 CP 对所有 batch 收费。</span>
+          <span class="pgref">报告 p.16</span>
+    </figcaption>
+  </figure>
+
+  <h3>5.4 24K → 192K → 1M → SFT：长上下文不是一步到位</h3>
+  <div class="tbl-wrap">
+  <table class="data wrap">
+    <caption>预训练与 mid-training 路径（论文 §4–§5）</caption>
+    <thead><tr><th>阶段</th><th>上下文 / 数据</th><th>与推理能力的关系</th></tr></thead>
+    <tbody>
+      <tr><td>Pre-training</td><td>24K；文本、代码、图像、视频与交错多模态语料，从开始就使用 sparse attention</td><td>稀疏结构不是训练后再近似转换，QK-Norm 与 Muon 共同稳定更新</td></tr>
+      <tr><td>Mid Stage 1</td><td>192K；引入大规模 agent trajectories，同时保留自然数据 replay</td><td>学习长依赖、工具格式与跨 harness 泛化，降低遗忘</td></tr>
+      <tr><td>Mid Stage 2</td><td>1M；重调长度 bucket，开始 QAT，并训练 DSpark</td><td>训练 forward、rollout 与部署的低精度路径对齐</td></tr>
+      <tr><td>Mid Stage 3</td><td>轨迹主导的 ChatML SFT，沿用 1M YaRN 配置</td><td>形成多 effort、长 horizon RL 的 cold-start policy</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>每个阶段相对原始 24K 设置 YaRN scale，而不是在前一阶段 scale 上连乘，并重新初始化 optimizer state。作者报告 mid-training 与 RL 分别约为 pre-training compute budget 的 <strong>20% 与 21%</strong>；全程无 loss spike 是作者的训练稳定性陈述。</p>
+</section>
+
+<section id="s6">
+  <div class="sec-no">06 · Post-Training &amp; RL</div>
+  <h2 class="sec">后训练与 RL 系统</h2>
+  <p class="lead">后训练采用“scale out then scale in”：先并行训练 28 个领域专家，再用 multi-teacher on-policy distillation（MOPD）合并到一个学生。对本文主线而言，Forge 很重要，因为它把<strong>学生 decode、教师 prefill scoring、训练与权重同步</strong>放进同一套调度系统。</p>
+  <figure class="fig">
+    <img src="figs/fig2.png" alt="28 个领域专家经 MOPD 合并以及 RL 计算扩展">
+    <figcaption>
+      <b>Figure 2:</b> Overview of MiniMax-M4 post-training and RL scaling. Left: Built upon model–system–hardware co-design, post-training scales out 28 domain-specialized RL experts across multiple domains and scales in via multi-teacher on-policy distillation (MOPD) into a single model with frontier coding and agency at low latency and high throughput. Right: Scaling up RL compute from small- to large-scale regimes yields non-saturating gains on the Composite Benchmark Index, with ongoing training (dashed arrow and shaded band) projecting continued scaling into the unexplored compute regime.
+      <span class="zh">左侧是已执行的 28 专家训练与合并流程；右侧虚线和阴影代表作者对后续 RL compute 的外推，不是已完成实验。所有专家轨道与 MOPD 合计 RL compute 为预训练预算的 21%。</span>
+          <span class="pgref">报告 p.4</span>
+    </figcaption>
+  </figure>
+
+  <h3>6.1 MSynth：先造可验证任务，再用 Mill 修 verifier</h3>
+  <p>MSynth 将任务统一为 Harbor 格式的 <code>(Query, World, Verifier)</code>。Standard Pipeline 从真实场景构造任务；三个 Targeted Pipelines 分别处理弱类别、去标识化在线失败模式和用户主动 opt-in 的 workspace snapshot。所有候选进入 Mill，同时降低合法解被拒绝的 FN 与错误解被接受的 FP。</p>
+  <figure class="fig">
+    <img src="figs/fig14.png" alt="MSynth 的标准任务合成、定向任务合成和 Mill 精炼闭环">
+    <figcaption>
+      <b>Figure 14:</b> Overview of the MSynth RL task synthesis system. Left (Coverage): Four agentic domains (Coding, Cowork, Computer Use, and Cybersecurity) are standardized in Harbor format as (Query, World, Verifier) triplets. Center (Synthesize): A broad Standard Pipeline mines real-world scenarios, while three Targeted Pipelines synthesize tasks from weak categories, de-identified online failure patterns, and opt-in internal workspace snapshots. Right (Refine): All candidates pass through Mill, a context-isolated Author → Solver →Reviewer loop that reduces false negatives (FN) and false positives (FP) before promotion to the RL training pool. A continuous feedback loop routes newly observed failure signals back into the targeted pipelines.
+      <span class="zh">任务环境可复现，verifier 对 policy 隐藏；新失败信号回流到定向合成。该图说明数据闭环，未给任务总量、领域分布或 Mill 前后 FN/FP 的定量消融。</span>
+          <span class="pgref">报告 p.31</span>
+    </figcaption>
+  </figure>
+  <figure class="fig">
+    <img src="figs/fig15.png" alt="Mill 的四阶段验证器精炼和盲 rollout 审查">
+    <figcaption>
+      <b>Figure 15:</b> Detailed workflow of the Mill refinement loop. Mill holds the problem statement (instruction.md) and base image (environment/) fixed while refining the verifier (tests/) and proof artifacts (traps/, alternatives/) across four automated stages. (1) RequirementDriven Authoring builds a blind alternative before aligning tests and crafting single-requirement traps. (2) Mechanical Validation runs an agent-free gate checking reference reproducibility, no-op failure, trap rejection (false positives, FP ↓), and alternative acceptance (false negatives, FN ↓), triggering in-attempt repair on mismatch. (3) Blind Rollout Review audits verifier-blind Solver rollouts with an isolated Reviewer to grade each trial as correct, FN, or FP. (4) State-Controlled Iteration routes bounded attempts into clean, usable, disputed, or unsolvable outcomes to promote verified tasks or discard unrecoverable ones.
+      <span class="zh">机械门要求 reference 可重复通过、no-op 必须失败、trap 必须失败、合法 alternative 必须通过；隔离 Reviewer 再审查 verifier-blind Solver rollouts。最终状态分为 clean、usable、disputed、unsolvable，而不是把所有任务强行纳入训练。</span>
+          <span class="pgref">报告 p.32</span>
+    </figcaption>
+  </figure>
+
+  <h3>6.2 28 个领域专家：效率奖励同时管 token 与交互轮数</h3>
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/table1.png" alt="28 个领域专门 RL 专家的组合">
+    <figcaption>
+      <b>Table 1:</b> Overview of our domain-specialized expert portfolio, comprising 28 specialized experts across 7+ domains.
+      <span class="zh">整理：Coding 9、Terminal Use &amp; Agent 6、Computer Use 4、Design &amp; Artifacts 2、Science 2、Cybersecurity 1、Finance 2、Other Specialized 2，总计 28。它是专家组合清单，不是专家性能表。</span>
+          <span class="pgref">报告 p.35</span>
+    </figcaption>
+  </figure></div>
+  <p>每条轨道从同一 SFT checkpoint 出发，以 CISPO 为基础进行 RL；训练使用 FP4，master weights 保持 FP32。效率奖励不只压 reasoning tokens，也压交互轮数，否则模型可能“每轮想得更少，但调用更多工具”。扣分在相同任务与 effort 子组内按相对成本计算，并限制最大扣分，保持成功轨迹优先于失败轨迹。</p>
+  <figure class="fig">
+    <img src="figs/fig16.png" alt="长度和轮数联合惩罚改善奖励与输出效率的 Pareto 前沿">
+    <figcaption>
+      <b>Figure 16:</b> Joint reasoning and turn penalties improve the performance–efficiency trade-off. (a)–(d) are five-effort training means from a shared checkpoint. Relative to the length penalty alone, the joint penalty reaches a higher training reward (a), sharply reduces the number of interaction turns (b), and finishes with about 20% fewer total response tokens (c), while increasing the number of tokens produced in each turn (d). (e) and (f) show the corresponding DeepSWE v1.1 Pareto frontiers on mini-SWE-agent and OpenCode. At every effort level, the joint penalty attains a higher pass rate with about 20% fewer output tokens.
+      <span class="zh">联合惩罚使每轮 token 增加、轮数减少，整条轨迹总 token 约少 20%。结果来自共同 checkpoint 的训练均值与 DeepSWE 上 mini-SWE-agent/OpenCode 两个 harness，不应外推为所有任务统一省 20%。</span>
+          <span class="pgref">报告 p.38</span>
+    </figcaption>
+  </figure>
+  <figure class="fig">
+    <img src="figs/fig17.png" alt="多个领域 RL 训练过程中分数提高而输出长度受控">
+    <figcaption>
+      <b>Figure 17:</b> RL training across domains. Solid lines show the benchmark score, while dashed lines show output length as a function of cumulative RL steps. The disconnected colored segments represent successive training stages separated by changes in the task mixture or training strategy. Earlystage training focuses on scaling performance without penalizing output length or the number of turns. Length and turn penalties are introduced in the middle and later stages to curb further growth in output length, or reduce it, while performance continues to improve.
+      <span class="zh">早期先扩能力，中后期再控制长度/轮数。不连续彩色段对应任务混合或训练策略变化，因此这些曲线不是固定 recipe 下严格控制变量的 scaling law。</span>
+          <span class="pgref">报告 p.39</span>
+    </figcaption>
+  </figure>
+
+  <h3>6.3 MOPD：专家不为环境 rollout，只给学生已采样 token 打分</h3>
+  <p>学生在自己的轨迹上生成，领域 frozen expert 在相同上下文中计算已采样 token 的 log-probability：</p>
+  <div class="math">$$
+  \Delta_t^{(d)}=\log\pi_{E_d}(y_t\mid x,y_{&lt;t})-\log\pi_{\mathrm{roll}}(y_t\mid x,y_{&lt;t}),
+  \qquad A_t^{(d)}=\operatorname{clip}(\Delta_t^{(d)},-c_-A,c_+A).
+  $$</div>
+  <p>这样无需每个专家维护环境集群，也无需完整词表 logits；教师主要通过 batched prefill scoring 工作。学生只在自己实际访问的状态上学习，但也意味着长轨迹尾部可能逐渐偏离专家熟悉的状态分布。</p>
+  <figure class="fig">
+    <img src="figs/fig18.png" alt="不同 Muon momentum 下 MOPD 专家学生 log 概率差">
+    <figcaption>
+      <b>Figure 18:</b> Mean expert–student log-probability gap during MOPD under different Muon momentum coefficients 𝛽. A large momentum (𝛽= 0.95) causes a sharp early drop and converges to a worse plateau, whereas 𝛽= 0.80 recovers rapidly and reaches a much smaller steady-state gap. Reducing 𝛽 further to 0.50 brings no additional gain in the final plateau.
+      <span class="zh">默认 0.95 在异步 rollout 下惯性过大，0.80 的稳定平台更好，0.50 无额外收益。该图证明优化 proxy 改善，不等于所有下游 benchmark 同幅提高。</span>
+          <span class="pgref">报告 p.41</span>
+    </figcaption>
+  </figure>
+  <p>Staged Horizon Expansion 先只训练轨迹前缀，再按领域扩展 horizon：早期 token 的 expert–student gap 更可靠，也避免大量 OOD 尾 token 主导梯度。</p>
+  <figure class="fig">
+    <img src="figs/fig19.png" alt="分阶段扩展轨迹长度与全程 MOPD 的三项基准比较">
+    <figcaption>
+      <b>Figure 19:</b> Staged horizon expansion versus full-length MOPD on three representative benchmarks: DeepSWE v1.1, ProgramBench, and AutomationBench. Vertical dotted lines mark horizon expansions, and horizontal dash-dotted lines indicate domain expert performance. Staged expansion closes most of the gap during the initial prefix stage and approaches or slightly exceeds the expert ceiling using only a fraction of the GPU hours required by full-length training.
+      <span class="zh">prefix 阶段以 full-length GPU-hours 的约 10–15% 缩小至少约 80% 的专家差距；后续在 full-length 预算 40% 以内接近或略超专家。直接证据限于三项代表任务，不是 28 域统一成本表。</span>
+          <span class="pgref">报告 p.43</span>
+    </figcaption>
+  </figure>
+
+  <h3>6.4 Forge：rollout、训练与教师评分的统一资源池</h3>
+  <figure class="fig">
+    <img src="figs/fig20.png" alt="Forge 的 Rollout Trainer 资源池、EPD、专家节点和检查点服务">
+    <figcaption>
+      <b>Figure 20:</b> Overall architecture of Forge. Rollout and Trainer colocate on a shared accelerator pool orchestrated by the RL Scheduler, with Encode–Prefill–Decode (EPD) disaggregation, switchable P/D instances, and a low-latency Fast MegaEngine tier on the rollout side, alongside time-multiplexed Expert Nodes for OPD. Checkpoint Service, a distributed Storage Pool, and a Standby Node Pool form a unified weight, state, and cache plane, while AFlow decouples external agent harnesses and sandboxes behind the Inference Gateway.
+      <span class="zh">学生 rollout 与 trainer 共用设备并动态切换角色；视觉 Encoder 共享；Regular Decode 与 Prefill 可热切换；Fast MegaEngine 承接小并发长尾；教师 Expert Nodes 分时复用。AFlow 通过 OpenAI/Anthropic-compatible API 接入外部 harness。</span>
+          <span class="pgref">报告 p.44</span>
+    </figcaption>
+  </figure>
+  <p>RL 每一步更新 policy 后，旧权重产生的 KV cache 对新权重失效，未完成轨迹需要 reprefill——这是 RL 的特殊负载，不是静态线上服务每轮都必需的开销。凑齐训练 batch 后，主节点转 Trainer，少量 Fast MegaEngine 节点继续处理长尾，并保留 policy version 与 behavior logprob 供 off-policy correction。</p>
+  <figure class="fig">
+    <img src="figs/fig21.png" alt="一轮 RL 中 reprefill、P D 热切换、长尾 decode 与训练重叠">
+    <figcaption>
+      <b>Figure 21:</b> Execution timeline across one RL iteration. Student rollout and trainer nodes transition from an all-prefill reprefill opening to workload-aware P/D hot-switching with proactive Fast MegaEngine routing, followed by a semi-asynchronous tail overlapped with policy training and weight synchronization (WS). Under OPD (top), Expert Nodes score completed trajectories in parallel with rollout and host Fast MegaEngine instances for residual student stragglers during the training window.
+      <span class="zh">顶部 OPD 教师与学生 rollout 并行评分；训练窗口内空闲 Expert Nodes 还能承接学生残余 decode。图是执行流程示意，并非各阶段时间占比的实测图。</span>
+          <span class="pgref">报告 p.45</span>
+    </figcaption>
+  </figure>
+  <figure class="fig">
+    <img src="figs/fig22.png" alt="AFlow 轨迹预测与 Forge P D 切换及长尾路由">
+    <figcaption>
+      <b>Figure 22:</b> Coordinated predictive rollout scheduling between AFlow and the Forge RL Scheduler. AFlow tracks all active sessions in a Global Session Table and forecasts tool-return waves and remaining trajectory turns/tokens via a Unified Trajectory Predictor; the RL Scheduler consumes these live states and forecasts to drive proactive P/D role switching and early top-𝐾 long-tail routing to Fast MegaEngine.
+      <span class="zh">生产状态每 5 秒上报一次。论文报告 3T 级模型原地 P/D 切换为 5–10 秒；有效 rollout throughput（完成轨迹数/时间）相对固定 P/D +51%、相对 reactive switching +13%，不是 token/s。</span>
+          <span class="pgref">报告 p.46</span>
+    </figcaption>
+  </figure>
+  <p>长尾路由与训练重叠还使 off-policy staleness 的 <strong>P90 降低 37%、P99 降低 68%</strong>，作者称整体 rollout/training throughput 未下降。这里降低的是策略陈旧度，不是请求 P90/P99 latency。</p>
+
+  <h3>6.5 领域教师热切换：与 MoE 路由专家不是一回事</h3>
+  <p>一个 MOPD 实验可能同时运行超过 40 个 vertical-domain scoring models，请求量高度倾斜。普通文件系统加载一次权重可超过 100 秒；Checkpoint Service 预加载到分布式池并经 RDMA 读取 shard，使 3T 模型权重切换低于 10 秒。共享基础模型的压缩 delta 仅为完整 checkpoint 的 1–10%，主要提升可常驻、可快速切换的教师数量。</p>
+  <figure class="fig">
+    <img src="figs/fig23.png" alt="专家实例独占与热切换共享实例的评分吞吐示意">
+    <figcaption>
+      <b>Figure 23:</b> Per-instance scoring throughput without and with expert hot-switching. (a) Without expert switching, dedicating one instance per expert leaves instances 2–4 largely underutilized or idle under skewed domain traffic. (b) With low-overhead expert switching, a shared instance timemultiplexes multiple experts to sustain high scoring throughput.
+      <span class="zh">这里切换的是 MOPD frozen teacher，用于学生轨迹 prefill scoring，不是把线上主 policy 切成某个领域专家，也不是 MoE 内部 routed expert 的副本调度。</span>
+          <span class="pgref">报告 p.48</span>
+    </figcaption>
+  </figure>
+  <figure class="fig">
+    <img src="figs/fig24.png" alt="正常模式与阻塞模式下的 delta 专家热切换">
+    <figcaption>
+      <b>Figure 24:</b> Delta-based expert hot-switching for MOPD. (a) Normal mode: per-instance max-queue scheduling and parallel shard loading from Checkpoint Service. (b) Blocking mode: preemptive switching to the expert holding up the head-of-window trajectory under Windowed FIFO.
+      <span class="zh">Normal 模式按队列深度切换；Blocking 模式在队头仅被少数未评分样本阻塞时抢占切换。&lt;10 秒是预加载分布式池 + RDMA 的完整系统结果，不能全部归因于 delta 压缩。</span>
+          <span class="pgref">报告 p.49</span>
+    </figcaption>
+  </figure>
+
+  <h3>6.6 Tree-MSA 与 rollout-driven EPLB</h3>
+  <p>同一 agent 轨迹中的多轮调用、context compaction 与 sub-agent call 共享大量前缀。Tree-MSA 沿 MSA2 block 边界把调用合成 prefix tree，共享前缀只算/存一次；tree mask 保证每个 token 只看本分支祖先，Index Branch 也不能选择 sibling 的不可见 block。作者给出的是精确 loss/gradient equivalence 的算法性质，未报告端到端训练加速。</p>
+  <figure class="fig">
+    <img src="figs/fig25.png" alt="Tree-MSA 前缀树训练和主路径优先 packing">
+    <figcaption>
+      <b>Figure 25:</b> Tree-MSA prefix-shared tree training and capacity-aware packing. (a) Merging multi-turn calls of a trajectory into a prefix tree eliminates redundant prefix recomputation across branches under tree attention. (b) Under a fixed sequence-row capacity 𝑀, main-path-first packing avoids the cross-row deep-prefix replication incurred by insertion-order packing and preserves contiguous free capacity for other trees.
+      <span class="zh">main-path-first 先放最长主路径与深分叉，减少跨行复制。图中 \(M=7\) 只是 packing 示例；Tree-MSA 是训练侧技术，不是直接加速线上 decode 的 Attention 变体。</span>
+          <span class="pgref">报告 p.50</span>
+    </figcaption>
+  </figure>
+  <p>Rollout-driven EPLB 调整的是主模型内部 <strong>MoE routed experts</strong>：利用上一步 rollout 的逐 token 路由统计，在训练侧做跨节点 Expert Shuffle 与节点内 Expert Duplication，并在下一次 weight sync 时更新 rollout 的常驻专家/副本布局。</p>
+  <figure class="fig">
+    <img src="figs/fig26.png" alt="rollout 路由统计驱动训练和推理两侧的 MoE 专家布局">
+    <figcaption>
+      <b>Figure 26:</b> Rollout-driven EPLB across training and rollout. Per-token routing statistics recorded in step 𝑛−1 rollout guide (1) mini-batch cross-node Expert Shuffle and (2) per-layer intra-node temporary-buffer Expert Duplication during step 𝑛−1 training, as well as (3) static cross-node resident expert and replica placement upon weight synchronization into step 𝑛rollout.
+      <span class="zh">相对无 EPLB，作者报告训练效率约 +15%、rollout decode throughput +18%，small-EP 配置下 prefill throughput +6%。最后的 6% 有明确配置限定，且这些均属于 RL 系统测量。</span>
+          <span class="pgref">报告 p.51</span>
+    </figcaption>
+  </figure>
+  <p>其余与推理相关的协同还有：冻结 ViT/projector 且预处理 bitwise 对齐时共享视觉 embedding，多模态 RL 平均端到端 throughput +4.6%；本机进程故障且 HBM 权重仍在时，替换实例约 7 秒恢复。AFlow 则以标准 inference API 管理数千个隔离长 horizon sessions，并将行为 logprob、trajectory metadata 与生成预算接回训练。</p>
+</section>
+<section id="s7">
+  <div class="sec-no">07 · Evaluation</div>
+  <h2 class="sec">标准评测与真实任务</h2>
+  <p class="lead">M4 的评测覆盖面很广，但要和推理效率一起读：<strong>主表 M4 使用 Max reasoning effort，分数、输出 token、延迟与成本不是同一回事。</strong>附录还明确显示，各模型结果混合了内部运行、第三方平台、vendor score 与公开榜单。</p>
+
+  <h3>7.1 标准基准：开放权重领先不等于所有口径完全对齐</h3>
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/table2.png" alt="M4 与开放权重及专有模型在五类能力领域的基准结果">
+    <figcaption>
+      <b>Table 2:</b> Benchmark results across five capability domains.
+      <span class="zh">作者报告 M4 在 30 项中的 27 项取得表内开放权重最高分；三个例外是 Terminal Bench 4.1、PMPP-Hard 与 GDPx v1.0。M4 使用 Max effort，默认 temperature 1.0、top-p 0.95。“—”表示未报告/不可得，不是 0 分。</span>
+          <span class="pgref">报告 p.55</span>
+    </figcaption>
+  </figure></div>
+  <div class="kv">
+    <div class="item"><div class="k">Agentic Coding</div><div class="v">11 项中 10 项开放权重最佳<small>FrontierCode-AA 33.0；ProgramBench 40.0</small></div></div>
+    <div class="item"><div class="k">Research &amp; Systems</div><div class="v">6 项中 5 项开放权重最佳<small>FrontierCS 46.6；RSI-Infra 22.5</small></div></div>
+    <div class="item"><div class="k">General Agent</div><div class="v">Agent Arena 1,194<small>OSWorld v2.1 为 80.0</small></div></div>
+    <div class="item"><div class="k">Finance &amp; Business</div><div class="v">7 项均为开放权重最佳<small>Finance Agent v2 为 66.7</small></div></div>
+  </div>
+  <div class="note"><b>比较边界：</b>附录 B 显示 harness 包括 Claude Code、Codex、Antigravity、OpenCode、mini-swe-agent 与自研 MCP；重复次数从 1、3、4、8 次到 3 seeds 不等；评分混合自动测试、人类投票与模型 judge。OSWorld 的 M4 是 Full Set，而 Fable 是 Offline Set，附录明确两者不可直接比较。小差距不宜脱离这些协议差异解读。</div>
+
+  <h3>7.2 Effort：用更多输出 token 换分，任务间价格不同</h3>
+  <figure class="fig">
+    <img src="figs/fig28.png" alt="五种 reasoning effort 下 Code++、OSWorld 与 Frontier Finance 的分数和输出长度">
+    <figcaption>
+      <b>Figure 28:</b> Score versus output length across the five reasoning effort levels (low, medium, high, xhigh, and max) on Code++ (internal), OSWorld V2.1, and Frontier Finance. Each effort level occupies a distinct operating point: on all three benchmarks, both output length and score increase monotonically from low to max, so higher levels consistently spend more tokens and achieve higher scores. Moving from low to max improves the score by 18.3, 10.6, and 7.4 points at 1.5×, 1.9×, and 5.7× the output tokens, respectively, allowing users to trade inference compute for performance in predictable steps.
+      <span class="zh">low→max：Code++ 32.0→50.3（+18.3，约 1.5× output tokens）；OSWorld 69.4→80.0（+10.6，约 1.9×）；Frontier Finance 56.7→64.1（+7.4，约 5.7×）。横轴是每条轨迹输出 token 数，不是 tokens/s。</span>
+          <span class="pgref">报告 p.56</span>
+    </figcaption>
+  </figure>
+  <p>因此 Table 2 的 Max 分数不应被理解为“相同推理预算下全面领先”。论文没有给所有竞品的逐档 output-token、同 token 预算成绩或统一成本曲线。Figure 28 的价值是展示 M4 自身可预测的 effort–performance trade-off，而不是完成跨模型等成本比较。</p>
+
+  <h3>7.3 真实参考驱动 artifact：从“答对题”到“造出可运行系统”</h3>
+  <p>真实任务覆盖 3D、游戏、视频、密码分析、仓库审计、金融与芯片设计。Figures 29–31 展示的是复合 artifact 的可视化证据，不是统一对照模型排行榜。</p>
+  <figure class="fig">
+    <img src="figs/fig29.png" alt="M4 生成的石拱施工动画与提花织机交互模型">
+    <figcaption>
+      <b>Figure 29:</b> Stone arch and Jacquard loom. The film frames show timber support before closure, the crown joint, and the opening after support removal (A–C). The browser views show the loom, the card that selects the warp threads, and the resulting interlacing (D–F).
+      <span class="zh">石拱使用 5 m 跨度、0.38 m 拱顶石厚度，演示装配、闭合与撤撑；提花织机按 1888 年机制说明构建 200-hook 交互模型，并用 80 张打孔卡驱动选线与织造。</span>
+          <span class="pgref">报告 p.58</span>
+    </figcaption>
+  </figure>
+  <figure class="fig">
+    <img src="figs/fig30.png" alt="港口游戏场景、滑雪路线与高程残差">
+    <figcaption>
+      <b>Figure 30:</b> Grey Tide’s quay and warehouse (A–B). The ski route on survey contours and in the game (C–D). Elevation profiles and residuals at matching route positions (E).
+      <span class="zh">滑雪模拟将游戏坡面与 IGN 高程源比较：沿路线 2,002 个匹配位置，中位绝对差 0.30 m、最大差 14.1 m。它是作者对导出数据的定量核验，不是对游戏物理真实性的全面第三方认证。</span>
+          <span class="pgref">报告 p.59</span>
+    </figcaption>
+  </figure>
+  <figure class="fig">
+    <img src="figs/fig31.png" alt="滨海湾连续飞行、Canvas 到 CSS 转场与铁路转向架弹簧仿真">
+    <figcaption>
+      <b>Figure 31:</b> Marina Bay in the Cycles finale (A), on the working map (B), and across the Canvas-to-CSS wipe (C). Map data © OpenStreetMap contributors. In the bogie film, the spring traces accompany the three axles crossing the joint (D). Close-ups show the leading wheel at the joint (E) and on the curve (F).
+      <span class="zh">滨海湾用 OpenStreetMap 建筑轮廓与岸线重建，在 7 种风格、75 秒飞行中保持同一相机路径；转向架由同一仿真同时驱动 Blender 位置与弹簧挠度曲线，避免动画和图表状态不一致。</span>
+          <span class="pgref">报告 p.60</span>
+    </figcaption>
+  </figure>
+  <div class="tbl-wrap">
+  <table class="data wrap">
+    <caption>其余真实任务及阅读时不可省略的口径</caption>
+    <thead><tr><th>任务</th><th>作者报告</th><th>边界</th></tr></thead>
+    <tbody>
+      <tr><td>自动密码分析</td><td>覆盖多个投稿密码方案、减轮变体与公开挑战，并给出验证 artifacts</td><td>使用内部 cybersecurity checkpoint；作者明确不影响标准化或生产密码系统</td></tr>
+      <tr><td>真实仓库审计</td><td>单次 Pass@1 定位并修补超过 48.2%，F2 52.4%；三次 Pass@3 覆盖超过 70.9%</td><td>同样使用内部 checkpoint；Pass@3 与 Pass@1 不是同预算</td></tr>
+      <tr><td>金融数据室</td><td>LBO、IPO、私有化、精算与资产管理，交付含大量公式和跨表链接的原生工作簿</td><td>任务耗时是完整智能体运行，不是单 token latency；人机效率对比非受控实验</td></tr>
+      <tr><td>芯片与 EDA</td><td>FPGA 时序 100 MHz，4,920 万测试向量逐位一致；单 32K-context Attention layer 136 μs</td><td>136 μs 是模型所设计的专用硬件单层时延，不是 M4 整模型 decode latency</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="s8">
+  <div class="sec-no">08 · Technical Assessment</div>
+  <h2 class="sec">技术点评、边界与待补测</h2>
+  <p class="lead">我认为这篇报告最有价值的贡献，是把 Attention 的设计单位从“token”扩展成<strong>可被矩阵单元、HBM、SSD 和设备调度共同消费的数据块</strong>。但它也是一份覆盖极广的系统报告，若把相对 kernel、RL rollout、线上 serving 和 benchmark 数字混成一个加速叙事，就会误读。</p>
+
+  <h3>8.1 真正值得借鉴的五点</h3>
+  <ol>
+    <li><strong>把选择粒度与计算 tile 解耦。</strong>16-token block 提供细检索粒度，128:1 Q/KV 比与 gather 又保留大矩阵 tile；4 KiB 页对齐进一步让同一布局服务 SSD。</li>
+    <li><strong>旋转自由 value 是精度感知的架构设计。</strong>它不是简单节省 64 维 value，而是避免 BF16/FP8 下“旋转—存储—逆旋转”的不可逆误差。</li>
+    <li><strong>Lookahead 是跨模块的调度抽象。</strong>同一个两层提前选择同时服务 CP 通信、MFlashKV SSD 预取、独立 indexer 设备与 Fast MegaEngine block-ID 推送。</li>
+    <li><strong>不同 serving regime 不强行共用一个最优配置。</strong>AFD 优化并发聚合吞吐，Fast MegaEngine 优化小 batch 单请求速度，独立 indexer 设备组优化超节点关键路径。</li>
+    <li><strong>把功耗视为流水线共享状态。</strong>局部 kernel 的能耗会改变后继 kernel 的频率；端到端 ABBA 评测比孤立 kernel latency 更接近真实瓶颈。</li>
+  </ol>
+
+  <h3>8.2 设计上必须承担的代价</h3>
+  <ul class="tight">
+    <li><strong>Indexer 没有消除渐近扫描成本。</strong>4× key compression 降低常数，但 full-context indexing 在 prefill 仍可随序列增长呈平方计算；TopK 仍面对原始 block 候选数。Main Attention 的固定 2,048 budget 不等于整个模块成本与 context 无关。</li>
+    <li><strong>共享 block selection 是表达能力与系统效率的交换。</strong>16 个 index heads 为 128 个主 heads 产生共同集合，减少 I/O 与 TopK，也限制每头独立检索的自由度。</li>
+    <li><strong>Lookahead 使用较早层状态。</strong>第 \(n\) 层选择不读取第 \(n\) 层当前输入，而读取 \(x'_{n-2}\)；这是训练好的依赖关系，但其质量代价需要独立消融。</li>
+    <li><strong>完整历史并未消失。</strong>SSD 扩展容量而非删除历史；压缩索引仍随层数与 context 线性增长。本页推算的 1M 索引约 1.06 GiB/序列还未含 scale 与运行时元数据。</li>
+    <li><strong>异步 I/O 只隐藏可覆盖的延迟。</strong>cache miss、远端 SSD 尾延迟或过高并发超过两层窗口时，Attention 仍会等待。</li>
+    <li><strong>系统收益具有硬件与负载条件。</strong>AFD 的 EP16、功耗感知调度、独立 indexer rank 和 megakernel 都依赖具体互联、功耗管理与 batch regime，不能直接当作跨平台通用常数。</li>
+  </ul>
+
+  <h3>8.3 技术来源一览</h3>
+  <div class="tbl-wrap">
+  <table class="data wrap">
+    <caption>上游方法与 M4 改造（按论文行内引用整理，非论文原表）</caption>
+    <thead><tr><th>组件</th><th>论文标注的上游</th><th>M4 的改造 / 集成</th></tr></thead>
+    <tbody>
+      <tr><td>MSA2</td><td>MSA / MSA2（Lai et al., 2026a; Lai et al., 2026b）</td><td>shared-KV MQA、16-token blocks、压缩多头 indexer、两层 lookahead</td></tr>
+      <tr><td>MQA 与位置编码</td><td>MQA（Shazeer, 2019）；RoPE（Su et al., 2023）；YaRN（Peng et al., 2024）</td><td>128:1 Q/KV；64 维旋转 key + 192 维旋转自由 value；固定选择预算下省略 attention temperature scaling</td></tr>
+      <tr><td>索引压缩</td><td>DeepSeek-V4（DeepSeek-AI, 2026a）；QSA（Qiu et al., 2026）</td><td>4× learned key compression，Main Branch 仍读未压缩 KV；16-bit score + 16-bit block ID</td></tr>
+      <tr><td>训练量化</td><td>Attn-QAT（Zhang et al., 2026a）</td><td>forward/backward precision matching；FP4 index 选择误差直接进入训练</td></tr>
+      <tr><td>Context parallelism</td><td>MagiAttention（Tao and Huang, 2025）</td><td>MagiSparse 针对 indexer–sparse–KL 依赖图做无 padding 均衡与通信重叠</td></tr>
+      <tr><td>Attention–FFN 分离</td><td>异构 GPU / relaxed MoE sparsity 的先前设计（Zhu et al., 2025; StepFun Team, 2025）</td><td>面向 MSA2 + top-4 MoE + speculative decoding 的 EP16 AFD、shared-expert fusion 与 INT8 combine</td></tr>
+      <tr><td>Draft model</td><td>MTP（Chen et al., 2026）；DSpark（Cheng et al., 2026）</td><td>5 层 dense draft、与 target 同步、RAR 重放真实 rollout anchors</td></tr>
+      <tr><td>优化器</td><td>Muon（Jordan et al., 2024）</td><td>语义矩阵边界、per-head QK-Norm、自定义 10 步 Newton–Schulz schedule</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="tbl-note">引用为论文行内标注口径，本页未逐条核对全部参考文献条目；MFlashKV 的缓存策略与 I/O 协议细节由 companion paper 进一步展开。</p>
+
+  <h3>8.4 未披露、值得补测</h3>
+  <ul class="tight">
+    <li><b>稀疏选择的端到端质量：</b>未见 full attention 与 MSA2 在同数据、同 compute 下的系统质量消融，也未见标准长上下文检索套件或 block recall；值得拆出 \(B_k,k,m,H_I\) 与共享选择的贡献。</li>
+    <li><b>含索引的完整 Attention 成本：</b>Figure 6 排除 indexer 与 TopK；值得在相同硬件、batch、context 下公布绝对 TFLOP/s、整层 latency、indexer/TopK 占比及能耗。</li>
+    <li><b>MFlashKV 尾延迟：</b>值得给出 SSD/远端存储配置、cache hit ratio、每步 miss pages、带宽、队列、P50/P99 latency 与最大并发，特别是 miss storm 下的表现。</li>
+    <li><b>AFD 实测：</b>Figure 12 是解析曲线；值得用 colocated、EP8/16/32 与 AFD 的完整实测对照，报告绝对 tokens/s、SLO、通信占比与跨节点规模。</li>
+    <li><b>功耗与可移植性：</b>值得公布绝对 power draw、energy/token、频率轨迹与 ABBA 原始结果，并验证不同硬件上“降低并发 compute 资源”是否仍有同样收益。</li>
+    <li><b>小 batch 与 speculative decoding：</b>Fast MegaEngine 需要拆分 persistent chain、专用 indexer rank、kernel fusion 的独立贡献；DSpark 需要 verification 开销、batch/context 扫描和真正 end-to-end speedup，而非只报 EAL。</li>
+    <li><b>可复现 serving 对比：</b>Figure 1 的竞品数据来自 InferenceX；值得统一输入/输出长度、并发、SLO、量化与硬件配置，提供置信区间及完整 serving 配置。</li>
+  </ul>
+
+  <h3>8.5 论文自述局限</h3>
+  <p>第 7 节明确承认：预训练规模与专业领域覆盖仍可扩大；mid-training 数据规模有限，且缺少针对各阶段数据处理决策的完整评估；与前沿专有模型仍有能力差距；effort 与 token 消耗尚不能充分匹配任务需求，对专家任务细粒度要求的控制不够可靠，artifact 与模型对 artifact 的陈述之间的一致性也需提高。未来方向包括更完整的数据 meta-system、继续 scaling、提升执行可靠性、主动目标设定与复杂环境自主探索。</p>
+  <div class="takeaway"><b>最终判断：</b>如果关注 Attention 与 inference，这篇报告最值得带走的是“共同设计的数据流”而不是单个倍率：<strong>共享 KV 降低存储与梯度成本，压缩 indexer 提供便宜选择，16-token block 同时匹配检索与 4 KiB I/O，lookahead 把选择提前，MFlashKV/AFD/megakernel 再按负载把数据流藏起来。</strong>其不足也同样清楚：完整质量消融、含索引成本、SSD 尾延迟和跨平台 serving 复现仍需更多公开数据。</div>
+</section>
+
+<section id="s9">
+  <div class="sec-no">Glossary</div>
+  <h2 class="sec">术语速查</h2>
+  <p class="muted">正文缩写可用鼠标悬停查看释义；本表汇总本报告最容易混淆的系统术语。</p>
+  <div class="tbl-wrap">
+  <table class="data wrap">
+    <caption>阅读术语表</caption>
+    <thead><tr><th>缩写</th><th>全称</th><th>一句话解释</th></tr></thead>
+    <tbody>
+      <tr><td><abbr title="MiniMax Sparse Attention 2">MSA2</abbr></td><td>MiniMax Sparse Attention 2</td><td>双分支块稀疏 Attention：indexer 选块，Main Branch 对选中 token 做精确 softmax</td></tr>
+      <tr><td><abbr title="Multi-Query Attention">MQA</abbr></td><td>Multi-Query Attention</td><td>多个 query heads 共享一个 KV head；M4 为 128:1</td></tr>
+      <tr><td><abbr title="Key-Value cache">KV cache</abbr></td><td>Key-Value cache</td><td>自回归解码保留的历史键值状态；M4 每 token/layer 共享 256 维</td></tr>
+      <tr><td><abbr title="Rotary Position Embedding">RoPE</abbr></td><td>Rotary Position Embedding</td><td>用旋转把相对位置注入 query/key；MSA2 的 value 不继承旋转</td></tr>
+      <tr><td><abbr title="Query-Key Normalization">QK-Norm</abbr></td><td>Query-Key Normalization</td><td>归一化 query/key 量级，配合 Muon 稳定 Attention 更新</td></tr>
+      <tr><td><abbr title="Quantization-Aware Training">QAT</abbr></td><td>Quantization-Aware Training</td><td>训练时模拟部署量化，使 rollout、训练 forward 与推理精度路径一致</td></tr>
+      <tr><td><abbr title="High Bandwidth Memory">HBM</abbr></td><td>High Bandwidth Memory</td><td>加速器高带宽显存；权重、活跃 KV 与索引争夺其容量</td></tr>
+      <tr><td><abbr title="Solid-State Drive">SSD</abbr></td><td>Solid-State Drive</td><td>MFlashKV 用来保存完整冷历史的存储层，通过 4 KiB KV 页读取</td></tr>
+      <tr><td><abbr title="Matrix Multiply-Accumulate / Matrix-Matrix Array（依语境）">MMA</abbr></td><td>Matrix Multiply-Accumulate</td><td>矩阵单元执行的核心乘加操作；高 Q/KV 比有助于填满其 tile</td></tr>
+      <tr><td><abbr title="Special Function Unit">SFU</abbr></td><td>Special Function Unit</td><td>执行 exp 等非矩阵运算的单元；低精度 MMA 变快后可能成为瓶颈</td></tr>
+      <tr><td><abbr title="Context Parallelism">CP</abbr></td><td>Context Parallelism</td><td>沿序列维拆分 Attention 工作，需要交换历史 K/KV</td></tr>
+      <tr><td><abbr title="Expert Parallelism">EP</abbr></td><td>Expert Parallelism</td><td>将 MoE experts 分布到多设备；EP16 指 16 路专家并行组</td></tr>
+      <tr><td><abbr title="Tensor Parallelism">TP</abbr></td><td>Tensor Parallelism</td><td>切分矩阵计算与权重；Fast MegaEngine 使用 8-way TP</td></tr>
+      <tr><td><abbr title="Attention–FFN Disaggregation">AFD</abbr></td><td>Attention–FFN Disaggregation</td><td>分离 Attention 与 FFN 资源池，以小 Attention micro-batch 聚合出大 expert batch</td></tr>
+      <tr><td><abbr title="Encode–Prefill–Decode">EPD</abbr></td><td>Encode–Prefill–Decode</td><td>Forge 将视觉编码、前缀预填与自回归解码解耦调度</td></tr>
+      <tr><td><abbr title="Expected Acceptance Length">EAL</abbr></td><td>Expected Acceptance Length</td><td>投机解码每轮期望接受长度，本文含 bonus token；不是直接加速倍率</td></tr>
+      <tr><td><abbr title="Rollout Anchor Replay">RAR</abbr></td><td>Rollout Anchor Replay</td><td>训练 DSpark 时重放真实 rollout speculative anchors，减缓 draft 漂移</td></tr>
+      <tr><td><abbr title="Multi-Teacher On-Policy Distillation">MOPD</abbr></td><td>Multi-Teacher On-Policy Distillation</td><td>学生 on-policy 生成，领域专家给相同已采样 token 打分并合并能力</td></tr>
+      <tr><td><abbr title="Expert Parallel Load Balancing">EPLB</abbr></td><td>Expert Parallel Load Balancing</td><td>调整 MoE routed experts 的布局与副本；不是领域 RL 专家调度</td></tr>
+      <tr><td><abbr title="Time To First Token / Time Per Output Token">TTFT / TPOT</abbr></td><td>Time To First Token / Time Per Output Token</td><td>常见 serving 延迟指标；本报告未给完整统一 TTFT/TPOT 表</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+</div>
+
+<button class="back-top" id="backTop" aria-label="回到顶部" title="回到顶部">↑</button>
+<div class="lightbox" id="lightbox" role="dialog" aria-label="图片大图预览">
+  <button class="lb-close" id="lbClose" aria-label="关闭">×</button>
+  <img id="lbImg" src="" alt="">
+  <div class="lb-cap" id="lbCap"></div>
+</div>
+<footer>
+  <div class="wrap">
+    本页面为 MiniMax《MiniMax-M4: Scaling Model Intelligence Under Compute Constraints》的中文精读笔记。全部 31 张 Figure 与 3 张 Table 均以 300 DPI 摘自原文并按比例展示；英文原图注保留，中文解读与推算为本页整理。<br>
+    原文：MiniMax-M4 Technical Report（2026） · 重点：§2.1、§3.1、§3.3 · <a href="../../index.html">返回论文精读合集</a><br>
+    <span style="opacity:.75">支持深色模式 · 点击图片看原图 · 打印友好 · 全部图表已完成几何与像素审计</span>
+  </div>
+</footer>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js" integrity="sha384-cMkvdD8LoxVzGF/RPUKAcvmm49FQ0oxwDF3BGKtDXcEc+T1b2N+teh/OJfpU0jr6" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js" integrity="sha384-hCXGrW6PitJEwbkoStFjeJxv+fSOOQKOPbJxSfM6G5sWZjAyWhXiTIIAmQqnlLlh" crossorigin="anonymous" onload="renderMathInElement(document.body, {delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],throwOnError:false});"></script>
+<script>
+(function(){
+  var KEY = 'pr-theme';
+  function apply(t){
+    document.documentElement.setAttribute('data-theme', t);
+    try{ localStorage.setItem(KEY, t); }catch(e){}
+  }
+  var saved = null;
+  try{ saved = localStorage.getItem(KEY); }catch(e){}
+  if (!saved) saved = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  apply(saved);
+  document.querySelector('.theme-toggle').addEventListener('click', function(){
+    var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    apply(cur);
+  });
+  var lb = document.getElementById('lightbox'), lbImg = document.getElementById('lbImg'), lbCap = document.getElementById('lbCap');
+  function openLb(img){
+    lbImg.src = img.currentSrc || img.src;
+    lbImg.alt = img.alt || '';
+    var cap = img.closest('figure');
+    lbCap.textContent = cap ? cap.querySelector('figcaption').innerText.replace(/\s+/g, ' ').trim() : '';
+    lb.classList.add('open');
+    document.body.style.overflow = 'hidden';
+  }
+  function closeLb(){ lb.classList.remove('open'); document.body.style.overflow = ''; }
+  document.querySelectorAll('figure.fig img').forEach(function(img){ img.addEventListener('click', function(){ openLb(img); }); });
+  document.getElementById('lbClose').addEventListener('click', closeLb);
+  lb.addEventListener('click', function(e){ if (e.target === lb) closeLb(); });
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape') closeLb(); });
+  var bt = document.getElementById('backTop');
+  window.addEventListener('scroll', function(){
+    if (window.scrollY > 500) bt.classList.add('show'); else bt.classList.remove('show');
+  });
+  bt.addEventListener('click', function(){ window.scrollTo({top:0, behavior:'smooth'}); });
+  var pr = document.getElementById('readProgress');
+  var bar = document.querySelector('.topbar .linkbar');
+  var jumpLinks = bar ? [].slice.call(bar.querySelectorAll('a')) : [];
+  function syncProgress(){
+    var h = document.documentElement.scrollHeight - window.innerHeight;
+    var y = window.scrollY || document.documentElement.scrollTop;
+    if (pr) pr.style.transform = 'scaleX(' + (h > 0 ? Math.min(1, Math.max(0, y / h)) : 0) + ')';
+    if (!jumpLinks.length) return;
+    var active = null;
+    for (var i = 0; i < jumpLinks.length; i++){
+      var t = document.getElementById(jumpLinks[i].getAttribute('href').slice(1));
+      if (t && t.getBoundingClientRect().top <= 90) active = jumpLinks[i];
+    }
+    for (var j = 0; j < jumpLinks.length; j++){
+      if (jumpLinks[j] === active){
+        jumpLinks[j].style.color = 'var(--accent)';
+        jumpLinks[j].style.borderColor = 'var(--accent)';
+        if (active.offsetLeft < bar.scrollLeft || active.offsetLeft + active.offsetWidth > bar.scrollLeft + bar.clientWidth){
+          bar.scrollLeft = Math.max(0, active.offsetLeft - 16);
+        }
+      } else {
+        jumpLinks[j].style.color = '';
+        jumpLinks[j].style.borderColor = '';
+      }
+    }
+  }
+  var ticking = false;
+  window.addEventListener('scroll', function(){
+    if (!ticking){
+      ticking = true;
+      (window.requestAnimationFrame || setTimeout)(function(){ syncProgress(); ticking = false; });
+    }
+  }, {passive:true});
+  window.addEventListener('resize', syncProgress);
+  syncProgress();
+})();
+</script>
+</body>
+</html>

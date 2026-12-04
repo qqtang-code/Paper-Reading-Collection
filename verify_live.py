@@ -36,6 +36,8 @@ PAGES = [
     "/efficient-inference/kite/en.html",
     "/efficient-inference/pp-serving/",
     "/efficient-inference/pp-serving/en.html",
+    "/efficient-inference/minimax-m4/",
+    "/efficient-inference/minimax-m4/en.html",
     "/benchmarks/mmlongembed/",
     "/benchmarks/mmlongembed/en.html",
     "/benchmarks/longharness/",

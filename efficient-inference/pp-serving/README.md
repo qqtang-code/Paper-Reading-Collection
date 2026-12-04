@@ -38,7 +38,7 @@
 
 ## 分类与相邻工作
 
-它落在**高效推理与部署**里的「系统栈 · 调度 / 部署形态」一档,和同分类的四篇正好互补:DeepSeek-V4.1-Flash 改**模型与缓存**,ReSET 改**精度与内核**,FreeToken 改**部署形态**,KITE/SST 改**扩容的位置**——这四篇都在动模型本身,而本篇**一行权重都不动**,只动「每轮迭代把多少 token 塞进哪个 microbatch」。机制对照表里它的三格是:省的是**跨 stage 空转(pipeline bubble)**;决策者 = **动态 chunk 大小 + 按负载把请求在 microbatch 间迁移**;不需要训练(纯调度,ALP 只做在线 RLS 拟合)。
+它落在**高效推理与部署**里的「系统栈 · 调度 / 部署形态」一档,和同分类的五篇正好互补:DeepSeek-V4.1-Flash 改**模型与缓存**,ReSET 改**精度与内核**,FreeToken 改**部署形态**,KITE/SST 改**扩容的位置**,MiniMax-M4 做**Attention、KV 与 serving 的全栈协同**——这五篇都从模型或架构侧入手,而本篇**一行权重都不动**,只动「每轮迭代把多少 token 塞进哪个 microbatch」。机制对照表里它的三格是:省的是**跨 stage 空转(pipeline bubble)**;决策者 = **动态 chunk 大小 + 按负载把请求在 microbatch 间迁移**;不需要训练(纯调度,ALP 只做在线 RLS 拟合)。
 
 与它最近的三条线:chunked-prefill(Sarathi-Serve)是把 prefill 切小以救 TPOT,本篇把「切多大」从超参变成被 SLO 约束的在线决策;phase-disaggregated serving(Splitwise / Mooncake 一类)用分离 prefill/decode 来消气泡,但付出权重复制与 KV 传输的代价,本篇坚持统一服务;AlpaServe 用统计多路复用按负载分配 GPU,本篇则在固定的 PP 拓扑内做时间维度的再平衡。评测边界也清楚:只在 PCIe 4.0 的单机 4 卡、Qwen2.5-32B/14B 上做,没有跨机、没有 NVLink、没有 MoE 专家并行的组合,也没有与 DP/EP 的联合调优。
 
