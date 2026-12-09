@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="English quick-read of HPDC 2026 paper STAR: LLM-native remaining-length prediction and decode-to-decode rescheduling, with all 13 figures, 4 tables and Algorithm 1 at 300 DPI.">
+<meta name="keywords" content="paper reading, STAR, LLM serving, decode rescheduling, generation length prediction, PD disaggregation, NIXL, goodput, HPDC 2026">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Paper Reading · STAR: Decode-Phase Rescheduling for LLM Inference">
+<meta property="og:description" content="A target-LLM-native predictor continuously estimates remaining generation length and guides future-aware decode migration: up to 2.63× goodput and 75.1% lower P99 TPOT.">
+<meta property="og:url" content="https://qqtang-code.github.io/Paper-Reading-Collection/efficient-inference/star/en.html">
+<meta name="theme-color" content="#2f5bd9">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css" integrity="sha384-5TcZemv2l/9On385z///+d7MSYlvIEw9FuZTIdZ14vJLqWphw7e7ZPuOiCHJcFCP" crossorigin="anonymous">
+<title>Paper Reading · STAR: Decode-Phase Rescheduling for LLM Inference (HPDC 2026)</title>
+<style>
+  /* ===== Illustrated deep-read styles (paper-reading-html skill v2) ===== */
+  :root{
+    --bg:#f6f8fb; --card:#ffffff; --ink:#1b2432; --muted:#5c6675;
+    --accent:#2f5bd9; --accent-soft:#e8edfb; --teal:#0d8a6d; --teal-soft:#e3f4ee;
+    --border:#dde3ec; --th-bg:#eef1f7; --code-bg:#f3f5f9;
+    --topbar-bg:rgba(255,255,255,.85); --shadow:0 2px 14px rgba(16,30,60,.10);
+    --hl-yellow:#fff3bf;
+  }
+  html[data-theme="dark"]{
+    --bg:#0f1420; --card:#171e2d; --ink:#e8ecf4; --muted:#9aa6ba;
+    --accent:#6e95f5; --accent-soft:#1d2a47; --teal:#3dd6ae; --teal-soft:#0f2e26;
+    --border:#26314a; --th-bg:#1c2436; --code-bg:#131a29;
+    --topbar-bg:rgba(15,20,32,.88); --shadow:0 2px 14px rgba(0,0,0,.45);
+    --hl-yellow:#4a3a10;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0; padding:0; background:var(--bg); color:var(--ink);
+       font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+       line-height:1.85; font-size:16px; transition:background .25s ease,color .25s ease}
+  .wrap{max-width:1180px; margin:0 auto; padding:0 28px}
+
+  /* sticky top navigation */
+  .topbar{position:sticky; top:0; z-index:60; background:var(--topbar-bg);
+          backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+          border-bottom:1px solid var(--border); transition:background .25s ease}
+  /* reading-progress bar: pinned to the topbar's bottom edge, driven by a CSS transform */
+  .topbar .progress{position:absolute; left:0; bottom:-1px; height:2px; width:100%;
+                    background:var(--accent); transform:scaleX(0); transform-origin:0 50%;
+                    opacity:.9; pointer-events:none}
+  @media print{.topbar .progress{display:none!important}}
+  .topbar .inner{max-width:1180px; margin:0 auto; padding:10px 28px; display:flex; align-items:center; gap:14px}
+  .topbar .brand{font-weight:800; font-size:15px; color:var(--ink); text-decoration:none; white-space:nowrap}
+  .topbar .brand span{color:var(--accent)}
+  .topbar .links{display:flex; gap:14px; margin-left:auto; align-items:center}
+  .topbar a.jump{font-size:13px; color:var(--muted); text-decoration:none; white-space:nowrap}
+  .topbar a.jump:hover{color:var(--accent)}
+  .theme-toggle{border:1px solid var(--border); background:var(--card); color:var(--ink);
+                border-radius:8px; padding:4px 10px; font-size:12.5px; cursor:pointer}
+  .theme-toggle:hover{border-color:var(--accent)}
+  .lang-toggle{border:1px solid var(--border); background:var(--card); color:var(--ink);
+               border-radius:8px; padding:4px 10px; font-size:12.5px; cursor:pointer;
+               text-decoration:none; font-weight:700; white-space:nowrap}
+  .lang-toggle:hover{border-color:var(--accent); color:var(--accent)}
+  @media print{.lang-toggle{display:none!important}}
+  /* narrow screens: desktop chapter links hide, a horizontally scrollable chapter strip takes over.
+     The breakpoint is 1080px (not 860px) because nine English chapter labels need more room
+     than nine CJK ones; below that the inline .jump row would push the topbar past the viewport. */
+  .topbar .linkbar{display:none}
+  @media (max-width:1080px){
+    .topbar a.jump{display:none}
+    .topbar .inner{flex-wrap:wrap; gap:8px 10px; padding:9px 18px 8px}
+    .topbar .links{gap:8px}
+    .topbar .linkbar{display:flex; order:3; width:100%; gap:8px; overflow-x:auto;
+                     scrollbar-width:none; -ms-overflow-style:none; padding:2px 0 3px;
+                     margin:0; -webkit-overflow-scrolling:touch}
+    .topbar .linkbar::-webkit-scrollbar{display:none}
+    .topbar .linkbar a{flex:0 0 auto; font-size:12.5px; color:var(--muted); text-decoration:none;
+                       white-space:nowrap; padding:4px 11px; border:1px solid var(--border);
+                       border-radius:999px; background:var(--card)}
+    .topbar .linkbar a:hover,.topbar .linkbar a:focus-visible{color:var(--accent); border-color:var(--accent)}
+  }
+  @media print{.topbar .linkbar{display:none!important}}
+
+  header.hero{background:linear-gradient(135deg,#1f2c52 0%,#2f5bd9 60%,#3f7de0 100%);
+              color:#fff; padding:60px 0 52px; margin:0}
+  header.hero .kicker{font-size:13px; letter-spacing:.18em; text-transform:uppercase; opacity:.85; font-weight:600}
+  header.hero h1{font-size:33px; line-height:1.35; margin:14px 0 10px; font-weight:800}
+  header.hero .subtitle{font-size:17px; opacity:.92; max-width:900px}
+  header.hero .meta{margin-top:22px; font-size:13.5px; opacity:.9; display:flex; flex-wrap:wrap; gap:8px 22px}
+  header.hero .meta a{color:#cfe0ff; text-decoration:none}
+  .pill{display:inline-block; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.28);
+        padding:2px 12px; border-radius:999px; font-size:12.5px; margin:0 6px 6px 0}
+
+  .toc{background:var(--card); border:1px solid var(--border); border-radius:12px;
+       padding:22px 28px; margin:36px auto; max-width:900px}
+  .toc ol{margin:0; padding-left:22px; columns:2; column-gap:40px}
+  .toc li{margin:4px 0; font-size:14.5px}
+  .toc a{color:var(--accent); text-decoration:none}
+
+  section{margin:56px 0; scroll-margin-top:64px}
+  h2.sec{font-size:26px; font-weight:800; margin:0 0 6px; padding-bottom:10px; border-bottom:3px solid var(--accent); display:inline-block}
+  .sec-no{font-size:13px; color:var(--accent); font-weight:700; letter-spacing:.14em; text-transform:uppercase; margin-bottom:4px}
+  h3{font-size:19px; margin:32px 0 10px; font-weight:700}
+  h4{font-size:16.5px; margin:22px 0 8px; font-weight:700}
+  p{margin:10px 0}
+  .lead{font-size:17px; color:#38404f}
+  html[data-theme="dark"] .lead{color:#c6cedd}
+  strong{font-weight:700}
+  .muted{color:var(--muted)}
+
+  /* abbreviations */
+  abbr[title]{text-decoration:underline dotted; cursor:help; text-decoration-color:var(--accent)}
+
+  .note{background:var(--accent-soft); border-left:4px solid var(--accent);
+        border-radius:0 10px 10px 0; padding:13px 20px; margin:16px 0; font-size:15px}
+  .takeaway{background:var(--teal-soft); border-left:4px solid var(--teal);
+            border-radius:0 10px 10px 0; padding:13px 20px; margin:16px 0; font-size:15px}
+  .kv{display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:14px; margin:18px 0}
+  .kv .item{background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px 18px}
+  .kv .k{font-size:12.5px; color:var(--muted); font-weight:600; letter-spacing:.04em}
+  .kv .v{font-size:16.5px; font-weight:700; margin-top:2px}
+  .kv .v small{font-weight:400; color:var(--muted); font-size:12.5px; display:block}
+
+  /* math: KaTeX renders display $$...$$ and inline \(...\) */
+  .math{background:var(--code-bg); border:1px solid var(--border); border-radius:10px;
+        padding:14px 22px; margin:14px auto; max-width:860px; text-align:center;
+        overflow-x:auto}
+  .math .katex-display{margin:0}
+  .math>.katex{font-size:1.06rem}
+  p .katex, li .katex{font-size:1em}
+
+  /* images: scale proportionally, never cropped; click to open the original */
+  figure.fig{margin:20px 0 8px; padding:0}
+  figure.fig img{display:block; margin:0 auto; max-width:100%; height:auto;
+                 border:1px solid var(--border); border-radius:8px; background:#fff; cursor:zoom-in}
+  figure.fig figcaption{margin:0; padding:9px 2px 0; border-top:1px solid var(--border);
+                        font-size:13px; line-height:1.72; color:var(--muted)}
+  figure.fig figcaption b{color:var(--ink); font-weight:600}
+  /* the English reading below is the caption's main body: full size, higher contrast;
+     the paper's original sentence stays as the secondary line above it */
+  figure.fig figcaption .ex{display:block; margin-top:5px; color:#333c4b; font-size:14px}
+  html[data-theme="dark"] figure.fig figcaption .ex{color:#cdd5e3}
+  figure.fig figcaption .pgref{display:block; margin-top:6px; font-size:11.5px; color:var(--muted); opacity:.8}
+  .zoom-hint{font-size:12px; color:var(--muted); text-align:center; margin:4px 0 0; opacity:.85}
+
+  /* lightbox */
+  .lightbox{position:fixed; inset:0; z-index:200; background:rgba(5,10,23,.92);
+            display:none; align-items:center; justify-content:center; flex-direction:column; padding:20px}
+  .lightbox.open{display:flex}
+  .lightbox img{max-width:96vw; max-height:86vh; object-fit:contain; border-radius:6px; background:#fff}
+  .lightbox .lb-cap{color:#dfe6f5; font-size:13.5px; margin-top:14px; max-width:900px; text-align:center}
+  .lightbox .lb-close{position:absolute; top:18px; right:28px; color:#fff; font-size:34px; line-height:1;
+                      cursor:pointer; opacity:.8; background:none; border:none}
+  .lightbox .lb-close:hover{opacity:1}
+
+  table.data{border-collapse:collapse; margin:0 auto; font-size:13.5px; line-height:1.5; background:var(--card)}
+  table.data caption{caption-side:top; text-align:left; font-weight:700; font-size:14px; padding:10px 4px; color:var(--ink)}
+  table.data th{background:var(--th-bg); border:1px solid var(--border); padding:7px 11px; font-weight:700; white-space:nowrap}
+  table.data td{border:1px solid var(--border); padding:6px 11px; text-align:center; white-space:nowrap}
+  table.data td:first-child, table.data th:first-child{text-align:left}
+  table.data.wrap td{white-space:normal; text-align:left; vertical-align:top}
+  table.data.wrap th{white-space:normal}
+  table.data.wrap td:first-child{font-weight:600}
+  table.data tr.hl td{background:#eef3ff; font-weight:700}
+  html[data-theme="dark"] table.data tr.hl td{background:#23304f}
+  table.data tbody tr:nth-child(even):not(.hl) td{background:#fafbfd}
+  html[data-theme="dark"] table.data tbody tr:nth-child(even):not(.hl) td{background:#141b29}
+  .tbl-wrap{overflow-x:auto; margin:14px 0; border-radius:10px}
+  .tbl-wrap .data{border:1px solid var(--border)}
+  .tbl-note{font-size:13.5px; color:var(--muted); margin:8px 0 14px; text-align:center}
+
+  ul.tight{margin:8px 0; padding-left:22px}
+  ul.tight li{margin:5px 0}
+
+  .back-top{position:fixed; right:26px; bottom:30px; z-index:90; width:44px; height:44px; border-radius:50%;
+            background:var(--accent); color:#fff; border:none; font-size:20px; cursor:pointer;
+            box-shadow:var(--shadow); display:none}
+  .back-top.show{display:block}
+  .back-top:hover{filter:brightness(1.1)}
+
+  footer{margin-top:70px; padding:34px 0 50px; border-top:1px solid var(--border);
+         color:var(--muted); font-size:13.5px; text-align:center}
+
+  /* print */
+  @media print{
+    .topbar,.back-top,.theme-toggle,.lightbox,.lang-toggle{display:none!important}
+    body{background:#fff; color:#000}
+    figure.fig{break-inside:avoid}
+    .tbl-wrap{break-inside:avoid}
+    a{color:#000; text-decoration:none}
+  }
+  /* the glossary table's last column carries full sentences, so it wraps at every width;
+     the short first two columns stay nowrap. Below 1100px everything wraps, otherwise the
+     table's min-content width forces the whole document to scroll sideways. */
+  table.data:not(.wrap) td:last-child{white-space:normal; text-align:left}
+  table.data:not(.wrap) th:last-child{text-align:left}
+  @media (max-width:1100px){
+    table.data:not(.wrap) th, table.data:not(.wrap) td{white-space:normal}
+  }
+  @media (max-width:760px){
+    body{font-size:15px}
+    header.hero h1{font-size:25px}
+    .toc ol{columns:1}
+    .math{font-size:14px}
+  }
+</style>
+</head>
+<body>
+<nav class="topbar">
+  <div class="inner">
+    <a class="brand" href="#top">STAR<span>· Paper Reading</span></a>
+    <div class="links">
+      <a class="jump" href="#s1">Overview</a><a class="jump" href="#s2">Problem</a><a class="jump" href="#s3">Prediction</a><a class="jump" href="#s4">Rescheduling</a><a class="jump" href="#s5">System</a><a class="jump" href="#s6">Results</a><a class="jump" href="#s7">Ablations</a><a class="jump" href="#s8">Commentary</a><a class="jump" href="#s9">Glossary</a>
+      <a class="lang-toggle" href="index.html" title="阅读中文版" onclick="try{localStorage.setItem('pr-lang','zh')}catch(e){}">中文</a>
+      <button class="theme-toggle" aria-label="Toggle dark/light theme" title="Toggle dark/light theme">🌓</button>
+    </div>
+    <div class="linkbar" aria-label="Section navigation">
+      <a href="#s1">Overview</a><a href="#s2">Problem</a><a href="#s3">Prediction</a><a href="#s4">Rescheduling</a><a href="#s5">System</a><a href="#s6">Results</a><a href="#s7">Ablations</a><a href="#s8">Commentary</a><a href="#s9">Glossary</a>
+    </div>
+  </div>
+  <div class="progress" id="readProgress" aria-hidden="true"></div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="wrap">
+    <div class="kicker">English Quick-Read · HPDC 2026 · arXiv:2510.13668v2</div>
+    <h1>STAR: Decode-Phase Rescheduling for LLM Inference</h1>
+    <div class="subtitle">A target-LLM-native predictor continuously estimates remaining generation length, allowing a scheduler to migrate requests between decode instances according to <strong>future</strong> token load rather than an outdated placement-time snapshot.</div>
+    <div class="meta">
+      <span>Authors: Zhibin Wang, Zetao Hong, Xue Li, Zibo Wang, Shipeng Li, Qingkai Meng, Qing Wang, Chengying Huan, Rong Gu, Sheng Zhong, Chen Tian</span>
+      <span>Affiliations: Nanjing University · Alibaba Group</span>
+      <span>Paper: <a href="https://arxiv.org/abs/2510.13668v2">arXiv:2510.13668v2</a> · <a href="https://doi.org/10.1145/3806645.3807813">HPDC 2026 / DOI</a></span>
+      <span>v1: 15 Oct 2025 · v2: 4 May 2026 · 14 pages</span>
+    </div>
+    <div style="margin-top:18px"><span class="pill">Decode Rescheduling</span><span class="pill">LLM-native Prediction</span><span class="pill">PD Disaggregation</span><span class="pill">KV Migration</span><span class="pill">Goodput</span></div>
+  </div>
+</header>
+
+<div class="wrap">
+<nav class="toc">
+  <h2>Reading guide · every exhibit embedded in context</h2>
+  <ol>
+    <li><a href="#s1">Overview: the closed loop</a></li>
+    <li><a href="#s2">Why initial placement becomes stale</a></li>
+    <li><a href="#s3">LLM-native continuous prediction</a></li>
+    <li><a href="#s4">Future-aware decode rescheduling</a></li>
+    <li><a href="#s5">Implementation and overhead</a></li>
+    <li><a href="#s6">Real systems, traces and simulation</a></li>
+    <li><a href="#s7">Accuracy and interval ablations</a></li>
+    <li><a href="#s8">Assessment and evidence boundaries</a></li>
+    <li><a href="#s9">Glossary</a></li>
+  </ol>
+</nav>
+
+<section id="s1">
+  <div class="sec-no">01 · Overview</div>
+  <h2 class="sec">The idea: keep correcting decode placement</h2>
+  <p class="lead">PD disaggregation separates prefill from decode, but many systems assign a request to a decode instance only once. Short requests finish while long requests keep accumulating KV cache, so an initially balanced assignment can become severely skewed. STAR—smart token-length aware rescheduling—adds periodic decode-to-decode migration driven by predicted remaining work.</p>
+  <div class="kv">
+    <div class="item"><div class="k">Prediction</div><div class="v">49.42% lower MAE<small>Average MAE 3,873.2 tokens; abstract-level comparison</small></div></div>
+    <div class="item"><div class="k">Predictor</div><div class="v">8.4M parameters<small>93.28% fewer than the compared prior method</small></div></div>
+    <div class="item"><div class="k">Serving</div><div class="v">Up to 2.63× goodput<small>Only requests meeting the paper's TTFT and TPOT SLOs count</small></div></div>
+    <div class="item"><div class="k">Tail latency</div><div class="v">Up to 75.1% lower P99 TPOT<small>A peak across experiments, not a uniform improvement</small></div></div>
+  </div>
+  <figure class="fig">
+    <img src="figs/fig5.png" alt="STAR overview with prediction, scheduling and KV-cache migration">
+    <figcaption><b>Figure 5:</b>System overview.
+      <span class="ex">After prefill, initial placement uses input length, predicted output length and current load. During decode, workers refresh remaining-length estimates and report state; the scheduler triggers migrations and NIXL transfers the paused request's KV cache while a proxy preserves the client stream.</span>
+          <span class="pgref">Report p.5</span>
+    </figcaption>
+  </figure>
+  <p class="zoom-hint">💡 Click any image for the full-resolution original. Click again or press Esc to close.</p>
+  <div class="note"><b>Reading conventions:</b> All numbers come from paper v2 unless explicitly marked <b>[organized]</b> or <b>[estimated]</b>. \(N(r)\) denotes current tokens, \(\hat N(r)\) predicted remaining tokens, \(H\) the prediction horizon, and \(k\) the reprediction interval. “No OOM” refers to the reported experiment or trace, not a guarantee for every workload.</div>
+  <p>The two contributions are inseparable. A four-layer MLP reads the target LLM's final-layer, last-token hidden state and predicts remaining length. The scheduler then minimizes current plus future token-load variance, filters migrations whose remaining work cannot amortize transfer cost or whose destination could run out of memory, and executes the best feasible candidate.</p>
+  <div class="takeaway"><b>In one sentence:</b> STAR turns “how much more will this request generate?” into a future-workload signal for online decode scheduling. The evidence is strongest for long, highly variable outputs in PD-disaggregated serving.</div>
+</section>
+
+<section id="s2">
+  <div class="sec-no">02 · Background &amp; Observations</div>
+  <h2 class="sec">Why a good initial assignment does not stay good</h2>
+  <p>Prefill processes the prompt once, emits the first token and builds KV cache; decode then generates autoregressively and repeatedly reads that growing cache. PD systems such as Mooncake (Qin et al., 2025) and DistServe (Zhong et al., 2024) reduce cross-phase interference, but long outputs still create decode-side TPOT inflation and memory hotspots.</p>
+  <figure class="fig">
+    <img src="figs/fig1.png" alt="Gemini outputs of 121 and 1938 tokens create different loads">
+    <figcaption><b>Figure 1:</b>Different output lengths lead to significant load variations across decode instances.
+      <span class="ex">Two real Gemini inputs produce 121 and 1,938 output tokens—a difference of more than 16×. Requests with equal initial placement cost can therefore have radically different decode residence time, KV growth and attention-read cost.</span>
+          <span class="pgref">Report p.2</span>
+    </figcaption>
+  </figure>
+  <p>The consequences are KV-cache OOM, recomputation and possible cascading overload, together with TPOT SLO violations. PagedAttention (Kwon et al., 2023) improves memory management but does not reduce the total live KV footprint.</p>
+
+  <h3>A long-tailed output distribution</h3>
+  <p>With DeepSeek-R1-Distill-Qwen-7B on 1,000 ShareGPT requests and a 32K output cap, <strong>29.2%</strong> produce fewer than 1K tokens while <strong>17.3%</strong> exceed 30K. Mean output is 7,542.5 tokens and the maximum is 32,695.</p>
+  <figure class="fig">
+    <img src="figs/fig2.png" alt="Long-tailed ShareGPT output length distribution">
+    <figcaption><b>Figure 2:</b>Output length distribution.
+      <span class="ex">The hard part is the mixture: many short requests leave quickly, while a substantial long-output minority remains and increasingly dominates whichever instances received it.</span>
+          <span class="pgref">Report p.3</span>
+    </figcaption>
+  </figure>
+
+  <h3>Round-robin and current-load balancing both drift</h3>
+  <p>Round-robin equalizes request counts. FlowKV-style current-load balancing (Li et al., 2025b) uses the KV footprint at placement time. Llumnix (Sun et al., 2024) supports live migration, but STAR distinguishes its PD-specific, long-output formulation by explicitly predicting remaining work rather than relying mainly on current state.</p>
+  <figure class="fig">
+    <img src="figs/fig3.png" alt="Three decode instances drift apart under round-robin and current-load balancing">
+    <figcaption><b>Figure 3:</b>Per-instance decode-step latency over time across three decode instances under PD disaggregation (1 prefill + 3 decode instances).
+      <span class="ex">On the Figure 2 workload at 0.1 requests/s, both policies develop periods where one instance approaches 24 ms while another is near 11 ms. Current-load placement corrects only the initial snapshot; generation keeps changing the load.</span>
+          <span class="pgref">Report p.3</span>
+    </figcaption>
+  </figure>
+  <div class="takeaway"><b>The scheduling target:</b> not request count, and not only current KV size, but how many tokens each decode instance will still have to serve over a future horizon.</div>
+
+  <h3>Why earlier predictors fit poorly</h3>
+  <ul class="tight">
+    <li><b>Prompt-based PiA / Sequence Scheduling (Zheng et al., 2023):</b> modifies user instructions and can alter model behavior or output quality.</li>
+    <li><b>Auxiliary models:</b> μ-Serve (Qiu et al., 2024a) uses bert-base-uncased and TetriInfer (Hu et al., 2024) uses opt-125m. The paper reports 3.2× higher MAE when context grows from 4K to 32K.</li>
+    <li><b>One-shot, prompt-only estimates:</b> cannot use the generated trajectory and cannot resolve sampling and system nondeterminism.</li>
+  </ul>
+  <figure class="fig">
+    <img src="figs/fig4.png" alt="Prompt-based and auxiliary-model prediction methods">
+    <figcaption><b>Figure 4:</b>Current prediction methods.
+      <span class="ex">STAR avoids both modifying the prompt and asking an auxiliary model to reread the full context. The target LLM has already computed a contextual hidden state during decode; a small head can consume it directly.</span>
+          <span class="pgref">Report p.4</span>
+    </figcaption>
+  </figure>
+</section>
+
+<section id="s3">
+  <div class="sec-no">03 · Generation Length Prediction</div>
+  <h2 class="sec">Reuse the target LLM's state; train only a small readout</h2>
+  <p>For target-LLM parameters \(\vartheta\), sequence \(S\), remaining length \(Y\) and predictor parameters \(\theta\), the task is \(f_{\theta}:(S)\mapsto p_{\theta}(Y\mid S)\). Instead of encoding \(S\) again, STAR feeds the final-layer, last-token hidden state \(h\in\mathbb R^d\) to a four-layer ReLU MLP. This gives a fixed-size input without storing all historical hidden states or processing the full KV cache.</p>
+  <figure class="fig">
+    <img src="figs/fig6.png" alt="Final-layer last-token hidden state feeds an MLP remaining-length predictor">
+    <figcaption><b>Figure 6:</b>Our runtime prediction method: the MLP predictor consumes the hidden state vector of the last token from the final layer to estimate remaining output length.
+      <span class="ex">The last hidden state already contains contextual information from attention and earlier layers. Predicting remaining rather than total length lets the estimate evolve as the generated trajectory provides new evidence.</span>
+          <span class="pgref">Report p.5</span>
+    </figcaption>
+  </figure>
+  <div class="math">$$\hat y=w_4\phi\!\left(\mathbf W_3\phi\!\left(\mathbf W_2\phi\!\left(\mathbf W_1h\right)\right)\right),\qquad \phi=\operatorname{ReLU}$$</div>
+  <p>For DeepSeek-R1-Distill-Qwen-7B, \(d=3584\) and \(m_1,m_2,m_3=2048,512,64\). <b>[Estimated]</b> Counting weights and biases gives \(8,424,065\approx8.42\) M parameters, consistent with Table 1.</p>
+
+  <h3>Continuous prediction uses the actual generation trajectory</h3>
+  <p>For requests ultimately producing 30–32K tokens, prompt-only MAE is <strong>18,256 tokens</strong>; after 8,000 generated tokens it falls to <strong>2,929</strong>. OPT and BERT predictors truncate at 1,024 and 512 input tokens respectively, and their error rises late in generation.</p>
+  <figure class="fig">
+    <img src="figs/fig7.png" alt="Continuous prediction MAE falls as more tokens are generated">
+    <figcaption><b>Figure 7:</b>MAE of each prediction model for requests with 30-32K output tokens at different generated tokens.
+      <span class="ex">The LLM-native curve keeps improving as generated tokens reveal the actual trajectory. The x-axis is generated-token count, not training progress. The absolute average MAE of 3,873 tokens remains substantial; the bin ablation later explains why exact regression is unnecessary.</span>
+          <span class="pgref">Report p.6</span>
+    </figcaption>
+  </figure>
+
+  <h3>Training and predictor comparison</h3>
+  <p>The authors collect <strong>100K</strong> \((h_t,y_t)\) samples from vLLM / ShareGPT at fixed decode intervals. Requests—not samples—are split <strong>70/15/15%</strong>, preventing trajectory leakage. Training uses L1 loss, AdamW, one H800, at most 100 epochs and early stopping with patience 10.</p>
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/table1.png" alt="Generation length predictor comparison">
+    <figcaption><b>Table 1:</b>Comparison of various generation length prediction methods.
+      <span class="ex">LLM-native uses 8.4M parameters, trains in about one hour, reaches average MAE 3,873.2 and reports 1.33 / 2.4 ms latency at batch 1 / 10. TetriInfer uses 125M parameters and reaches MAE 7,658.1 with 65.3 ms batch-10 latency. PiA needs no training but invokes the 7B model.</span>
+          <span class="pgref">Report p.7</span>
+    </figcaption>
+  </figure></div>
+  <p>The paper summarizes these comparisons as 49.42% lower MAE, 93.28% fewer parameters and 96.26% lower overhead. Section 5.3 separately reports 1.40 ms for integrated batch-10 prediction on RTX 4090D; it should not be conflated with Table 1's 2.4 ms reporting context.</p>
+</section>
+
+<section id="s4">
+  <div class="sec-no">04 · Decode Rescheduling</div>
+  <h2 class="sec">Optimize future token-load variance, with safety guards</h2>
+  <p>STAR uses batched-token count as a common proxy for decode time and KV memory. For instances \(\mathcal I\), requests \(B_i\), current length \(N(r)\) and predicted remaining length \(\hat N(r)\), current instance load is \(N_i(B_i)=\sum_{r\in B_i}N(r)\).</p>
+  <figure class="fig">
+    <img src="figs/fig8.png" alt="Decode execution time and KV memory versus batched tokens">
+    <figcaption><b>Figure 8:</b>Relationship between cost metrics and number of batched tokens.
+      <span class="ex">Both measured execution time and KV usage grow with batched-token count. This lets one token-load objective address imbalance and memory safety, although the linear proxy is tied to the measured configuration rather than a universal latency law.</span>
+          <span class="pgref">Report p.8</span>
+    </figcaption>
+  </figure>
+  <div class="math">$$\sigma_0^2=\operatorname{Var}(\{N_i(B_i)\}),\qquad \hat\sigma^2=\sigma_0^2+\sum_{t=1}^{\infty}\beta_t\operatorname{Var}(\{\hat N_i(B_{i,t})\})$$</div>
+  <p>The implemented algorithm uses a finite horizon \(H\). Future states are extrapolated only from currently active requests; future arrivals and repeated queries are not predicted.</p>
+
+  <h3>Three phases</h3>
+  <figure class="fig">
+    <img src="figs/fig9.png" alt="Scheduler classification, candidate simulation and optimal migration workflow">
+    <figcaption><b>Figure 9:</b>Workflow of the scheduler.
+      <span class="ex">Workers precompute future-load summaries. The scheduler classifies overloaded and underloaded instances, enumerates source–destination candidates, incrementally simulates them and selects the feasible migration with the greatest weighted-variance reduction.</span>
+          <span class="pgref">Report p.8</span>
+    </figcaption>
+  </figure>
+  <ol>
+    <li><b>Classify:</b> \(w_i=\sum_{t=1}^{H}\beta_t\hat N_i(B_{i,t})\), with \(\mathcal O=\{i\mid w_i&gt;(1+\theta)\bar w\}\). The paper's underload test is \(\mathcal U=\{i\mid N_i(B_{i,0})&lt;(1+\theta)\bar w\}\), using current load.</li>
+    <li><b>Filter:</b> require \(\hat N(r)&gt;C_{\mathrm{mig}}/\bar T_{\mathrm{exec}}\) so remaining work can amortize migration, and \(N_t(B_{t,0})+\hat N(r)\le C_{\mathrm{mem}}\) to protect destination memory.</li>
+    <li><b>Select:</b> use future variance with prediction and current variance without it. Execute the best feasible candidate, or do nothing if no migration is beneficial.</li>
+  </ol>
+  <div class="note"><b>Reproduction detail, preserved verbatim:</b> the underload set really uses \(&lt;(1+\theta)\bar w\), not \((1-\theta)\bar w\). It also uses current load while overload uses weighted future load. The paper does not explain this asymmetry; changing the sign would no longer be a literal reproduction.</div>
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/algo1.png" alt="Algorithm 1 Decode Rescheduling">
+    <figcaption><b>Algorithm 1:</b>Decode Rescheduling.
+      <span class="ex">Lines 11–16 classify instances, 17–23 enumerate guarded candidates, and 24–34 select the best feasible migration. The prediction branch simulates future variance; the fallback uses current variance.</span>
+          <span class="pgref">Report p.9</span>
+    </figcaption>
+  </figure></div>
+  <p>Worker-side pre-aggregation reduces per-interval complexity from \(O(n+|\mathcal O||\mathcal U|R_{\max}^{2}H)\) to \(O(n+|\mathcal O||\mathcal U|R_{\max}H)\). The authors report scheduler computation below 300 ms at 256 instances, overlappable with decode.</p>
+</section>
+
+<section id="s5">
+  <div class="sec-no">05 · System Implementation</div>
+  <h2 class="sec">Hide prediction, scheduling and transfer behind decode</h2>
+  <p>STAR adds roughly <strong>6,000 lines</strong> to vLLM 0.9.2: the MLP and its training/evaluation scripts, a standalone rescheduler, and a migration proxy. It reuses vLLM's official <abbr title="NVIDIA Inference Transfer Library">NIXL</abbr> support for asynchronous KV-cache transfer.</p>
+  <ul class="tight">
+    <li>The migrated request pauses, but other requests in the source batch continue decoding during transfer.</li>
+    <li>The proxy maintains a persistent client stream across decode-instance changes.</li>
+    <li>Workers monitor state, retrieve predictions and pre-simulate future load; the scheduler consumes compact reports rather than replaying every full history.</li>
+  </ul>
+  <h3>Prediction frequency versus overhead</h3>
+  <p>On RTX 4090D, batch-10 prediction takes <strong>1.40 ms</strong>, versus an <strong>18.23 ms</strong> decode iteration at 50% KV occupancy. Predicting every iteration would add <strong>7.68%</strong>. With interval \(k\), the paper gives overhead \(1.40/(18.23k)\) and a workload-growth bound \(k/l\), where average request length \(l\) is about 2,000 tokens in this setting.</p>
+  <p>Choosing \(k=20\) yields <strong>0.38%</strong> prediction overhead and a reported error below <strong>1%</strong>. The end-to-end ablation also shows why every-iteration prediction is worse: computation increases and unnecessary migrations become more likely.</p>
+  <div class="note"><b>Missing part of the cost ledger:</b> the paper does not break down migrated-request pause time, transfer time and recovery/queueing delay by KV-cache size. The mechanism protects non-migrating requests, but the tail cost paid by the migrated request itself deserves a separate measurement.</div>
+</section>
+
+<section id="s6">
+  <div class="sec-no">06 · Evaluation</div>
+  <h2 class="sec">Results: real deployments first, simulated scale second</h2>
+  <div class="tbl-wrap"><table class="data wrap">
+    <caption>Experimental setup [organized from Section 6.1]</caption>
+    <thead><tr><th>Dimension</th><th>Configuration</th><th>Interpretation</th></tr></thead>
+    <tbody>
+      <tr><td>Small cluster</td><td>4×RTX 4090D, 1P/3D; Xeon Gold 5418Y, 120 GB RAM, CUDA 12.2</td><td>W8A8 quantization is used on the small cluster</td></tr>
+      <tr><td>Large cluster</td><td>8×H800, 2P/6D; Xeon Platinum 8458P, 400 GB RAM, CUDA 12.8</td><td>Clusters beyond this physical system are simulated</td></tr>
+      <tr><td>Models / data</td><td>DeepSeek-R1-Distill-Qwen-7B, Qwen3-14B; ShareGPT and Alpaca</td><td>Prompt and generation lengths reach 32K</td></tr>
+      <tr><td>Variants</td><td>vLLM; STAR without prediction; STAR with prediction; STAR Oracle</td><td>All share real-time KV-load balancing for initial P→D placement</td></tr>
+      <tr><td>SLO / goodput</td><td>TTFT ≤ 1 s; TPOT ≤ 25 ms (7B) or 50 ms (14B)</td><td>Goodput excludes requests that miss either SLO</td></tr>
+      <tr><td>Network model</td><td>25 Gbps, following DistServe's cross-node setting</td><td>Other interconnects and congestion regimes remain untested</td></tr>
+    </tbody>
+  </table></div>
+  <p>ShareGPT output has mean 7,542, median 1,536 and P90 32,670 tokens; Alpaca has mean 8,596, median 987 and P90 32,690. More than 15% of ShareGPT requests exceed 25K output tokens.</p>
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/table2.png" alt="ShareGPT and Alpaca workload statistics">
+    <figcaption><b>Table 2:</b>Workload Statistics.
+      <span class="ex">Both workloads are strongly long-tailed: the mean is far above the median and P90 approaches the 32K cap. Average-length intuition therefore understates the influence of long-running requests.</span>
+          <span class="pgref">Report p.9</span>
+    </figcaption>
+  </figure></div>
+
+  <h3>End-to-end gains</h3>
+  <figure class="fig">
+    <img src="figs/fig10.png" alt="Goodput throughput and P99 TPOT across clusters and datasets">
+    <figcaption><b>Figure 10:</b>Overall performance on ShareGPT and Alpaca datasets.
+      <span class="ex">Panels (a–c) show small-cluster ShareGPT, (d–f) small-cluster Alpaca and (g–i) large-cluster ShareGPT. At a fixed request rate, the sequence vLLM → rescheduling without prediction → rescheduling with prediction separates the two contributions.</span>
+          <span class="pgref">Report p.10</span>
+    </figcaption>
+  </figure>
+  <ul class="tight">
+    <li><b>Large-cluster ShareGPT at 0.20 req/s:</b> throughput rises 0.107 → 0.145 (+35.5%) → 0.159 req/s (another +9.7%); goodput rises 0.102 → 0.142 (+39.2%) → <strong>0.157 req/s</strong> (another +10.6%).</li>
+    <li><b>P99 TPOT at the same point:</b> 39.57 → 31.72 → <strong>26.49 ms</strong>.</li>
+    <li><b>Small-cluster ShareGPT at 0.17 req/s:</b> P99 TPOT falls 96.3 → 28.3 → <strong>24.3 ms</strong>. The abstract's peak 2.63× goodput and 75.1% TPOT reduction are cross-experiment maxima and should be cited separately from these fixed points.</li>
+  </ul>
+
+  <h3>Load-balance traces</h3>
+  <p>Over 2,000 seconds on three real decode instances, average execution-time variance is <strong>8.624</strong> for vLLM, <strong>1.851</strong> without prediction, <strong>0.780</strong> with prediction and <strong>0.741 ms²</strong> for Oracle.</p>
+  <figure class="fig">
+    <img src="figs/fig11.png" alt="Execution-time variance across scheduling policies">
+    <figcaption><b>Figure 11:</b>Execution time variance across different scheduling algorithms on high-load dataset.
+      <span class="ex">Rescheduling suppresses the large vLLM spikes; prediction brings the average close to Oracle. The labelled dashed lines are trace averages, not instantaneous values.</span>
+          <span class="pgref">Report p.11</span>
+    </figcaption>
+  </figure>
+
+  <h3>OOM periods and migration counts</h3>
+  <figure class="fig">
+    <img src="figs/fig12.png" alt="Runtime traces with OOM periods and rescheduling events">
+    <figcaption><b>Figure 12:</b>Runtime traces on the small cluster. The curve shows the maximum decode-instance KVCache usage; the dashed line marks the 99% threshold; shaded regions indicate when OOM occurs; vertical ticks denote rescheduling events.
+      <span class="ex">vLLM records 199.2 s of OOM and 0 migrations; STAR without prediction records 8.9 s and 69 migrations; STAR with prediction records 0 s and 65; Oracle records 0 s and 51. Prediction eliminates OOM in this trace with fewer—not more—migrations.</span>
+          <span class="pgref">Report p.11</span>
+    </figcaption>
+  </figure>
+  <p>The predictive and Oracle variants remain below the 99% maximum-KV threshold throughout this trace. This is empirical evidence for the reported run, not a universal OOM-proof guarantee.</p>
+
+  <h3>What the 256-instance result establishes</h3>
+  <p>The event-driven simulator follows the real scheduling and migration logic, uses measured decode-iteration times and calculates migration cost from KV size and 25 Gbps bandwidth. Configurations grow from <strong>2P/6D</strong> to <strong>64P/192D</strong>—8 to 256 total instances—with request rate scaled linearly from 0.3 req/s at eight instances.</p>
+  <figure class="fig">
+    <img src="figs/fig13.png" alt="Execution-time variance for six cluster sizes at 25 Gbps">
+    <figcaption><b>Figure 13:</b>Execution time variance comparison across different cluster sizes under 25 Gbps transfer speed.
+      <span class="ex">Rescheduling remains beneficial and prediction stays close to Oracle across the simulated sizes. Crucially, the simulator supplies actual remaining lengths as an Oracle predictor; it does not inject the learned MLP's errors. This supports algorithmic scalability, not learned-predictor accuracy on a real 256-instance deployment.</span>
+          <span class="pgref">Report p.12</span>
+    </figcaption>
+  </figure>
+  <div class="takeaway"><b>Evidence hierarchy:</b> the 4×4090D and 8×H800 results are real-system experiments. The 8–256-instance results are simulations driven by measured timings and Oracle remaining lengths. They should not be described as a physical 256-instance validation.</div>
+</section>
+
+<section id="s7">
+  <div class="sec-no">07 · Robustness &amp; Ablations</div>
+  <h2 class="sec">Useful predictions need resolution, not perfection</h2>
+  <h3>Prediction granularity</h3>
+  <p>The authors discretize remaining length into non-uniform 2-, 4- and 6-bin targets. The bins concentrate resolution around short and medium remaining lengths, where migration-worthiness decisions are most sensitive.</p>
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/table3.png" alt="Prediction accuracy sensitivity on the large cluster">
+    <figcaption><b>Table 3:</b>Prediction accuracy sensitivity on the large cluster.
+      <span class="ex">Full / 6-bin / 4-bin / 2-bin / no prediction give goodput 0.157 / 0.155 / 0.148 / 0.142 / 0.142. Six bins retain most of the benefit with only 0.42 ms higher P99 TPOT than Full; two bins lose the goodput gain entirely.</span>
+          <span class="pgref">Report p.12</span>
+    </figcaption>
+  </figure></div>
+  <p>The scheduler therefore does not need exact token counts. It does need to distinguish requests that are nearly complete from those with enough remaining work to justify migration.</p>
+
+  <h3>Prediction interval</h3>
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/table4.png" alt="Prediction interval tradeoff on the large cluster">
+    <figcaption><b>Table 4:</b>Prediction-interval tradeoff on the large cluster.
+      <span class="ex">Intervals of 1 / 20 / 100 iterations give goodput 0.148 / 0.157 / 0.145 and P99 TPOT 27.84 / 26.49 / 29.43 ms. Too-frequent prediction adds overhead and unnecessary migrations; too-sparse prediction makes decisions stale. Twenty iterations is the measured optimum for this setup, not a universal constant.</span>
+          <span class="pgref">Report p.12</span>
+    </figcaption>
+  </figure></div>
+  <div class="takeaway"><b>Joint lesson:</b> the useful operating point balances prediction granularity, refresh frequency and migration cost. More accurate and more frequent is not automatically better for end-to-end serving.</div>
+</section>
+
+<section id="s8">
+  <div class="sec-no">08 · Commentary</div>
+  <h2 class="sec">Assessment: a strong systems loop, with concrete reproduction questions</h2>
+  <h3>What is compelling</h3>
+  <ul class="tight">
+    <li>The paper treats imbalance as a time-evolution problem rather than another one-shot placement heuristic.</li>
+    <li>Model state, prediction, worker pre-simulation, asynchronous transfer and client streaming form a complete online loop.</li>
+    <li>The no-prediction / prediction / Oracle comparisons separate migration value, predictor value and the perfect-information upper bound.</li>
+    <li>STAR complements pipeline scheduling: Revisiting Pipeline Parallelism balances microbatch/stage bubbles, whereas STAR redistributes future generation work across PD decode instances.</li>
+  </ul>
+
+  <h3>Technical lineage</h3>
+  <div class="tbl-wrap"><table class="data wrap">
+    <caption>Upstream components and STAR's modifications [organized from the paper's citations]</caption>
+    <thead><tr><th>Component</th><th>Upstream cited by the paper</th><th>STAR's change / integration</th></tr></thead>
+    <tbody>
+      <tr><td>PD disaggregation</td><td>DistServe (Zhong et al., 2024); Mooncake (Qin et al., 2025)</td><td>Adds runtime decode-to-decode correction after initial P→D placement</td></tr>
+      <tr><td>Serving substrate</td><td>vLLM / PagedAttention (Kwon et al., 2023)</td><td>Adds approximately 6,000 LoC to vLLM 0.9.2 for prediction, rescheduling and proxy-based migration</td></tr>
+      <tr><td>Length prediction</td><td>PiA (Zheng et al., 2023); μ-Serve (Qiu et al., 2024a); TetriInfer (Hu et al., 2024)</td><td>Reuses target-LLM hidden states and continuously predicts remaining length without prompt edits or an auxiliary context model</td></tr>
+      <tr><td>Live migration</td><td>Llumnix (Sun et al., 2024); FlowKV (Li et al., 2025b)</td><td>Optimizes predicted future token-load variance with transfer-cost and destination-memory guards</td></tr>
+      <tr><td>KV transfer</td><td>vLLM's official NIXL component</td><td>Asynchronously transfers a paused request while the source batch and client stream continue</td></tr>
+    </tbody>
+  </table></div>
+  <p class="tbl-note">Names and years follow the paper's own citations; the upstream works were not independently re-reviewed for this quick-read.</p>
+
+  <h3>Reproduction questions visible in the text</h3>
+  <ul class="tight">
+    <li><b>Asymmetric classification:</b> underload uses current load and \((1+\theta)\bar w\), while overload uses weighted future load and the same positive threshold. The paper does not explain whether this is intentional.</li>
+    <li><b>Predictor configuration:</b> Section 4.2 selects \(m_1=2048\), but Section 4.4 reports a hidden-dimension search over 256–1024. The final 2048 setting lies outside the stated search range.</li>
+    <li><b>No artifact link found:</b> the paper describes the implementation and pseudocode but provides no STAR code or artifact URL, leaving these details without an implementation reference.</li>
+  </ul>
+
+  <h3>Not disclosed, worth testing next</h3>
+  <ul class="tight">
+    <li><b>Cross-model and cross-distribution transfer:</b> predictor training is built around DeepSeek-R1-Distill-Qwen-7B / ShareGPT. Independent Qwen3-14B error, zero-shot dataset transfer and sampling-temperature sensitivity are not reported.</li>
+    <li><b>Migrated-request tail cost:</b> report pause, transfer, recovery and queueing latency by KV size, alongside the benefit to non-migrating requests.</li>
+    <li><b>Real scale with real prediction errors:</b> the larger simulations use Oracle lengths. Multi-node tests should combine the learned MLP, network congestion and actual migration execution.</li>
+    <li><b>Repeated-run statistics:</b> no confidence intervals, significance tests or repeated-run distributions are reported for these highly variable long-tailed workloads.</li>
+    <li><b>Workload-model coverage:</b> the batched-token proxy deserves testing under mixed chunked prefill, MoE, multimodal serving, wider batch regimes and different kernels.</li>
+  </ul>
+  <div class="takeaway"><b>Bottom line:</b> STAR presents a convincing real-system case that decode migration helps and future-length prediction improves it further toward Oracle. The headline gains must remain tied to workload and SLO, while the simulation and configuration caveats define the most useful next replication steps.</div>
+</section>
+
+<section id="s9">
+  <div class="sec-no">Glossary</div>
+  <h2 class="sec">Glossary</h2>
+  <p class="muted">Abbreviations in the main text also expose their expansions on hover.</p>
+  <div class="tbl-wrap"><table class="data">
+    <caption>Terms used throughout this reading</caption>
+    <thead><tr><th>Term</th><th>Expansion</th><th>Meaning here</th></tr></thead>
+    <tbody>
+      <tr><td>STAR</td><td>Smart Token-Length Aware Rescheduling</td><td>Prediction-guided request migration across decode instances</td></tr>
+      <tr><td>PD</td><td>Prefill–Decode Disaggregation</td><td>Separate resources for prompt processing and autoregressive generation</td></tr>
+      <tr><td>TTFT</td><td>Time to First Token</td><td>Initial response latency, dominated by prefill</td></tr>
+      <tr><td>TPOT</td><td>Time per Output Token</td><td>Per-token decode latency; the paper reports P99</td></tr>
+      <tr><td>SLO</td><td>Service-Level Objective</td><td>TTFT ≤ 1 s and model-specific TPOT ≤ 25 / 50 ms</td></tr>
+      <tr><td>Goodput</td><td>SLO-compliant throughput</td><td>Request rate counting only requests that meet both SLOs</td></tr>
+      <tr><td>KV Cache</td><td>Key–Value Cache</td><td>Historical attention state read and extended during decode</td></tr>
+      <tr><td>MAE</td><td>Mean Absolute Error</td><td>Average absolute remaining-length prediction error in tokens</td></tr>
+      <tr><td>MLP</td><td>Multilayer Perceptron</td><td>Four-layer ReLU readout from final hidden state to remaining length</td></tr>
+      <tr><td>NIXL</td><td>NVIDIA Inference Transfer Library</td><td>Asynchronous KV-cache transfer support in vLLM</td></tr>
+      <tr><td>Oracle</td><td>Perfect remaining-length predictor</td><td>Uses true active-request remaining lengths as an upper bound</td></tr>
+      <tr><td>\(N(r)\), \(\hat N(r)\)</td><td>Current / predicted remaining tokens</td><td>Work already accumulated / work still expected for request \(r\)</td></tr>
+      <tr><td>\(H\), \(\beta_t\)</td><td>Horizon / time weight</td><td>Future steps considered / weight assigned to each future variance</td></tr>
+      <tr><td>\(R_{\max}\)</td><td>Maximum requests per instance</td><td>Request-count bound used in scheduler complexity analysis</td></tr>
+    </tbody>
+  </table></div>
+</section>
+</div><!-- /wrap -->
+
+<button class="back-top" id="backTop" aria-label="Back to top" title="Back to top">↑</button>
+<div class="lightbox" id="lightbox" role="dialog" aria-label="Full-size figure preview">
+  <button class="lb-close" id="lbClose" aria-label="Close">×</button><img id="lbImg" src="" alt=""><div class="lb-cap" id="lbCap"></div>
+</div>
+<footer><div class="wrap">
+  This is an English quick-read of HPDC 2026 paper <i>STAR: Decode-Phase Rescheduling for LLM Inference</i>. All 13 figures, 4 tables and Algorithm 1 are extracted from the paper at 300 DPI and shared with the Chinese edition. Commentary and [organized] / [estimated] notes are editorial.<br>
+  Source: <a href="https://arxiv.org/abs/2510.13668v2">arXiv:2510.13668v2</a> · <a href="https://doi.org/10.1145/3806645.3807813">DOI</a> · <a href="index.html">中文精读版</a> · <a href="../../index.html#inference">Paper Reading Collection</a><br>
+  <span style="opacity:.75">Dark mode · full-size figures on click · language memory · print-friendly</span>
+</div></footer>
+
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js" integrity="sha384-cMkvdD8LoxVzGF/RPUKAcvmm49FQ0oxwDF3BGKtDXcEc+T1b2N+teh/OJfpU0jr6" crossorigin="anonymous"></script>
+<!--
+  MAINTAINER NOTE — inline-math delimiters
+  =======================================
+  This page registers $$...$$ (display) and \(...\) (inline) only. The single-dollar
+  delimiter is deliberately NOT registered: the paper reports no dollar amounts, but a
+  page that pairs bare "$" signs as math would silently typeset any stray currency-like
+  token (and any prose between two of them) as italic formula. Keeping "$" out of the
+  delimiter list makes a lone "$" render literally instead, and every inline formula is
+  written \( ... \) so the intent is explicit at the source.
+-->
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js" integrity="sha384-hCXGrW6PitJEwbkoStFjeJxv+fSOOQKOPbJxSfM6G5sWZjAyWhXiTIIAmQqnlLlh" crossorigin="anonymous" onload="renderMathInElement(document.body, {delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],throwOnError:false});"></script>
+<script>
+(function(){
+  // dark mode: remember the choice, otherwise follow the system
+  var KEY = 'pr-theme';
+  function apply(t){
+    document.documentElement.setAttribute('data-theme', t);
+    try{ localStorage.setItem(KEY, t); }catch(e){}
+  }
+  var saved = null;
+  try{ saved = localStorage.getItem(KEY); }catch(e){}
+  if (!saved) saved = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  apply(saved);
+  document.querySelector('.theme-toggle').addEventListener('click', function(){
+    var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    apply(cur);
+  });
+
+  // lightbox: click an image to see the original
+  var lb = document.getElementById('lightbox'), lbImg = document.getElementById('lbImg'), lbCap = document.getElementById('lbCap');
+  function openLb(img){
+    lbImg.src = img.currentSrc || img.src;
+    lbImg.alt = img.alt || '';
+    var cap = img.closest('figure');
+    lbCap.textContent = cap ? cap.querySelector('figcaption').innerText.replace(/\s+/g, ' ').trim() : '';
+    lb.classList.add('open');
+    document.body.style.overflow = 'hidden';
+  }
+  function closeLb(){ lb.classList.remove('open'); document.body.style.overflow = ''; }
+  document.querySelectorAll('figure.fig img').forEach(function(img){
+    img.addEventListener('click', function(){ openLb(img); });
+  });
+  document.getElementById('lbClose').addEventListener('click', closeLb);
+  lb.addEventListener('click', function(e){ if (e.target === lb) closeLb(); });
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape') closeLb(); });
+
+  // back to top
+  var bt = document.getElementById('backTop');
+  window.addEventListener('scroll', function(){
+    if (window.scrollY > 500) bt.classList.add('show'); else bt.classList.remove('show');
+  });
+  bt.addEventListener('click', function(){ window.scrollTo({top:0, behavior:'smooth'}); });
+
+  // reading progress + narrow-screen chapter strip follows the current section
+  var pr = document.getElementById('readProgress');
+  var bar = document.querySelector('.topbar .linkbar');
+  var jumpLinks = bar ? [].slice.call(bar.querySelectorAll('a')) : [];
+  function syncProgress(){
+    var h = document.documentElement.scrollHeight - window.innerHeight;
+    var y = window.scrollY || document.documentElement.scrollTop;
+    if (pr) pr.style.transform = 'scaleX(' + (h > 0 ? Math.min(1, Math.max(0, y / h)) : 0) + ')';
+    if (!jumpLinks.length) return;
+    var active = null;
+    for (var i = 0; i < jumpLinks.length; i++){
+      var t = document.getElementById(jumpLinks[i].getAttribute('href').slice(1));
+      if (t && t.getBoundingClientRect().top <= 90) active = jumpLinks[i];
+    }
+    for (var j = 0; j < jumpLinks.length; j++){
+      if (jumpLinks[j] === active){
+        jumpLinks[j].style.color = 'var(--accent)';
+        jumpLinks[j].style.borderColor = 'var(--accent)';
+        if (active.offsetLeft < bar.scrollLeft ||
+            active.offsetLeft + active.offsetWidth > bar.scrollLeft + bar.clientWidth){
+          bar.scrollLeft = Math.max(0, active.offsetLeft - 16);
+        }
+      } else {
+        jumpLinks[j].style.color = '';
+        jumpLinks[j].style.borderColor = '';
+      }
+    }
+  }
+  var ticking = false;
+  window.addEventListener('scroll', function(){
+    if (!ticking){
+      ticking = true;
+      (window.requestAnimationFrame || setTimeout)(function(){ syncProgress(); ticking = false; });
+    }
+  }, {passive:true});
+  window.addEventListener('resize', syncProgress);
+  syncProgress();
+})();
+</script>
+
+</body>
+</html>

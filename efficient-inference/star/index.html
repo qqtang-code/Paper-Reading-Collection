@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="HPDC 2026《STAR: Decode-Phase Rescheduling for LLM Inference》中文精读：13 图 4 表 1 算法高清内嵌，深入解析 LLM 原生剩余长度预测与 decode-to-decode 动态重调度。">
+<meta name="keywords" content="论文精读, STAR, LLM serving, decode rescheduling, generation length prediction, PD disaggregation, load balancing, HPDC 2026">
+<meta property="og:type" content="article">
+<meta property="og:title" content="论文精读 · STAR: Decode-Phase Rescheduling for LLM Inference">
+<meta property="og:description" content="用目标 LLM 的隐状态持续预测剩余生成长度，以未来负载引导 decode-to-decode 迁移；最高 2.63× goodput，P99 TPOT 最多降低 75.1%。">
+<meta property="og:url" content="https://qqtang-code.github.io/Paper-Reading-Collection/efficient-inference/star/">
+<meta name="theme-color" content="#2f5bd9">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css" integrity="sha384-5TcZemv2l/9On385z///+d7MSYlvIEw9FuZTIdZ14vJLqWphw7e7ZPuOiCHJcFCP" crossorigin="anonymous">
+<title>论文精读 · STAR: Decode-Phase Rescheduling for LLM Inference（HPDC 2026）</title>
+<style>
+  /* ===== 图文配合精读页样式(paper-reading-html skill v2)===== */
+  :root{
+    --bg:#f6f8fb; --card:#ffffff; --ink:#1b2432; --muted:#5c6675;
+    --accent:#2f5bd9; --accent-soft:#e8edfb; --teal:#0d8a6d; --teal-soft:#e3f4ee;
+    --border:#dde3ec; --th-bg:#eef1f7; --code-bg:#f3f5f9;
+    --topbar-bg:rgba(255,255,255,.85); --shadow:0 2px 14px rgba(16,30,60,.10);
+    --hl-yellow:#fff3bf;
+  }
+  html[data-theme="dark"]{
+    --bg:#0f1420; --card:#171e2d; --ink:#e8ecf4; --muted:#9aa6ba;
+    --accent:#6e95f5; --accent-soft:#1d2a47; --teal:#3dd6ae; --teal-soft:#0f2e26;
+    --border:#26314a; --th-bg:#1c2436; --code-bg:#131a29;
+    --topbar-bg:rgba(15,20,32,.88); --shadow:0 2px 14px rgba(0,0,0,.45);
+    --hl-yellow:#4a3a10;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0; padding:0; background:var(--bg); color:var(--ink);
+       font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+       line-height:1.85; font-size:16px; transition:background .25s ease,color .25s ease}
+  .wrap{max-width:1180px; margin:0 auto; padding:0 28px}
+
+  /* 顶部常驻导航 */
+  .topbar{position:sticky; top:0; z-index:60; background:var(--topbar-bg);
+          backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+          border-bottom:1px solid var(--border); transition:background .25s ease}
+  /* 阅读进度条:贴在顶栏底边,纯 CSS transform 驱动 */
+  .topbar .progress{position:absolute; left:0; bottom:-1px; height:2px; width:100%;
+                    background:var(--accent); transform:scaleX(0); transform-origin:0 50%;
+                    opacity:.9; pointer-events:none}
+  @media print{.topbar .progress{display:none!important}}
+  .topbar .inner{max-width:1180px; margin:0 auto; padding:10px 28px; display:flex; align-items:center; gap:14px}
+  .topbar .brand{font-weight:800; font-size:15px; color:var(--ink); text-decoration:none; white-space:nowrap}
+  .topbar .brand span{color:var(--accent)}
+  .topbar .links{display:flex; gap:14px; margin-left:auto; align-items:center}
+  .topbar a.jump{font-size:13px; color:var(--muted); text-decoration:none; white-space:nowrap}
+  .topbar a.jump:hover{color:var(--accent)}
+  .theme-toggle{border:1px solid var(--border); background:var(--card); color:var(--ink);
+                border-radius:8px; padding:4px 10px; font-size:12.5px; cursor:pointer}
+  .theme-toggle:hover{border-color:var(--accent)}
+  /* 窄屏:桌面章节链接隐藏,改用可横向滚动的章节条(不占高度、无需 JS 抽屉) */
+  .topbar .linkbar{display:none}
+  @media (max-width:860px){
+    .topbar a.jump{display:none}
+    .topbar .inner{flex-wrap:wrap; gap:8px 10px; padding:9px 18px 8px}
+    .topbar .links{gap:8px}
+    .topbar .linkbar{display:flex; order:3; width:100%; gap:8px; overflow-x:auto;
+                     scrollbar-width:none; -ms-overflow-style:none; padding:2px 0 3px;
+                     margin:0; -webkit-overflow-scrolling:touch}
+    .topbar .linkbar::-webkit-scrollbar{display:none}
+    .topbar .linkbar a{flex:0 0 auto; font-size:12.5px; color:var(--muted); text-decoration:none;
+                       white-space:nowrap; padding:4px 11px; border:1px solid var(--border);
+                       border-radius:999px; background:var(--card)}
+    .topbar .linkbar a:hover,.topbar .linkbar a:focus-visible{color:var(--accent); border-color:var(--accent)}
+  }
+  @media print{.topbar .linkbar{display:none!important}}
+
+  header.hero{background:linear-gradient(135deg,#1f2c52 0%,#2f5bd9 60%,#3f7de0 100%);
+              color:#fff; padding:60px 0 52px; margin:0}
+  header.hero .kicker{font-size:13px; letter-spacing:.18em; text-transform:uppercase; opacity:.85; font-weight:600}
+  header.hero h1{font-size:33px; line-height:1.35; margin:14px 0 10px; font-weight:800}
+  header.hero .subtitle{font-size:17px; opacity:.92; max-width:900px}
+  header.hero .meta{margin-top:22px; font-size:13.5px; opacity:.9; display:flex; flex-wrap:wrap; gap:8px 22px}
+  header.hero .meta a{color:#cfe0ff; text-decoration:none}
+  .pill{display:inline-block; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.28);
+        padding:2px 12px; border-radius:999px; font-size:12.5px; margin:0 6px 6px 0}
+
+  .toc{background:var(--card); border:1px solid var(--border); border-radius:12px;
+       padding:22px 28px; margin:36px auto; max-width:900px}
+  .toc ol{margin:0; padding-left:22px; columns:2; column-gap:40px}
+  .toc li{margin:4px 0; font-size:14.5px}
+  .toc a{color:var(--accent); text-decoration:none}
+
+  section{margin:56px 0}
+  h2.sec{font-size:26px; font-weight:800; margin:0 0 6px; padding-bottom:10px; border-bottom:3px solid var(--accent); display:inline-block}
+  .sec-no{font-size:13px; color:var(--accent); font-weight:700; letter-spacing:.14em; text-transform:uppercase; margin-bottom:4px}
+  h3{font-size:19px; margin:32px 0 10px; font-weight:700}
+  h4{font-size:16.5px; margin:22px 0 8px; font-weight:700}
+  p{margin:10px 0}
+  .lead{font-size:17px; color:#38404f}
+  html[data-theme="dark"] .lead{color:#c6cedd}
+  strong{font-weight:700}
+  .muted{color:var(--muted)}
+
+  /* 术语缩略词 */
+  abbr[title]{text-decoration:underline dotted; cursor:help; text-decoration-color:var(--accent)}
+
+  .note{background:var(--accent-soft); border-left:4px solid var(--accent);
+        border-radius:0 10px 10px 0; padding:13px 20px; margin:16px 0; font-size:15px}
+  .takeaway{background:var(--teal-soft); border-left:4px solid var(--teal);
+            border-radius:0 10px 10px 0; padding:13px 20px; margin:16px 0; font-size:15px}
+  .kv{display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:14px; margin:18px 0}
+  .kv .item{background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px 18px}
+  .kv .k{font-size:12.5px; color:var(--muted); font-weight:600; letter-spacing:.04em}
+  .kv .v{font-size:16.5px; font-weight:700; margin-top:2px}
+  .kv .v small{font-weight:400; color:var(--muted); font-size:12.5px; display:block}
+
+    /* 公式:KaTeX 渲染(display 用 $$…$$,内联用 $…$;避免 Unicode 组合字符) */
+  .math{background:var(--code-bg); border:1px solid var(--border); border-radius:10px;
+        padding:14px 22px; margin:14px auto; max-width:820px; text-align:center;
+        overflow-x:auto}
+  .math .katex-display{margin:0}
+  .math>.katex{font-size:1.06rem}
+  p .katex, li .katex{font-size:1em}
+
+  /* 图片:等比缩放,绝不裁剪;点击看原图 */
+  figure.fig{margin:20px 0 8px; padding:0}
+  figure.fig img{display:block; margin:0 auto; max-width:100%; height:auto;
+                 border:1px solid var(--border); border-radius:8px; background:#fff; cursor:zoom-in}
+  figure.fig figcaption{margin:0; padding:9px 2px 0; border-top:1px solid var(--border);
+                        font-size:13px; line-height:1.72; color:var(--muted)}
+  figure.fig figcaption b{color:var(--ink); font-weight:600}
+  /* 中文解读是图注主体:给足字号与对比度,英文原句降为次要信息 */
+  figure.fig figcaption .zh{display:block; margin-top:5px; color:#333c4b; font-size:14px}
+  html[data-theme="dark"] figure.fig figcaption .zh{color:#cdd5e3}
+  figure.fig figcaption .pgref{display:block; margin-top:6px; font-size:11.5px; color:var(--muted); opacity:.8}
+  .zoom-hint{font-size:12px; color:var(--muted); text-align:center; margin:4px 0 0; opacity:.85}
+
+  /* lightbox 全图查看 */
+  .lightbox{position:fixed; inset:0; z-index:200; background:rgba(5,10,23,.92);
+            display:none; align-items:center; justify-content:center; flex-direction:column; padding:20px}
+  .lightbox.open{display:flex}
+  .lightbox img{max-width:96vw; max-height:86vh; object-fit:contain; border-radius:6px; background:#fff}
+  .lightbox .lb-cap{color:#dfe6f5; font-size:13.5px; margin-top:14px; max-width:900px; text-align:center}
+  .lightbox .lb-close{position:absolute; top:18px; right:28px; color:#fff; font-size:34px; line-height:1;
+                      cursor:pointer; opacity:.8; background:none; border:none}
+  .lightbox .lb-close:hover{opacity:1}
+
+  table.data{border-collapse:collapse; margin:0 auto; font-size:13.5px; line-height:1.5; background:var(--card)}
+  table.data caption{caption-side:top; text-align:left; font-weight:700; font-size:14px; padding:10px 4px; color:var(--ink)}
+  table.data th{background:var(--th-bg); border:1px solid var(--border); padding:7px 11px; font-weight:700; white-space:nowrap}
+  table.data td{border:1px solid var(--border); padding:6px 11px; text-align:center; white-space:nowrap}
+  table.data td:first-child, table.data th:first-child{text-align:left}
+  table.data.wrap td{white-space:normal; text-align:left; vertical-align:top}
+  table.data.wrap th{white-space:normal}
+  table.data.wrap td:first-child{font-weight:600}
+  table.data tr.hl td{background:#eef3ff; font-weight:700}
+  html[data-theme="dark"] table.data tr.hl td{background:#23304f}
+  table.data tbody tr:nth-child(even):not(.hl) td{background:#fafbfd}
+  html[data-theme="dark"] table.data tbody tr:nth-child(even):not(.hl) td{background:#141b29}
+  .tbl-wrap{overflow-x:auto; margin:14px 0; border-radius:10px}
+  .tbl-wrap .data{border:1px solid var(--border)}
+  .tbl-note{font-size:13.5px; color:var(--muted); margin:8px 0 14px; text-align:center}
+
+  ul.tight{margin:8px 0; padding-left:22px}
+  ul.tight li{margin:5px 0}
+
+  .back-top{position:fixed; right:26px; bottom:30px; z-index:90; width:44px; height:44px; border-radius:50%;
+            background:var(--accent); color:#fff; border:none; font-size:20px; cursor:pointer;
+            box-shadow:var(--shadow); display:none}
+  .back-top.show{display:block}
+  .back-top:hover{filter:brightness(1.1)}
+
+  footer{margin-top:70px; padding:34px 0 50px; border-top:1px solid var(--border);
+         color:var(--muted); font-size:13.5px; text-align:center}
+
+  /* 打印 */
+  @media print{
+    .topbar,.back-top,.theme-toggle,.lightbox{display:none!important}
+    body{background:#fff; color:#000}
+    figure.fig{break-inside:avoid}
+    .tbl-wrap{break-inside:avoid}
+    a{color:#000; text-decoration:none}
+  }
+  @media (max-width:760px){
+    body{font-size:15px}
+    header.hero h1{font-size:25px}
+    .toc ol{columns:1}
+    .math{font-size:14px}
+  }
+
+  /* 语言切换器(与 theme-toggle 同族) */
+  .lang-toggle{border:1px solid var(--border); background:var(--card); color:var(--ink);
+               border-radius:8px; padding:4px 10px; font-size:12.5px; cursor:pointer;
+               text-decoration:none; font-weight:700; white-space:nowrap}
+  .lang-toggle:hover{border-color:var(--accent); color:var(--accent)}
+  @media print{.lang-toggle{display:none!important}}
+
+  section{scroll-margin-top:64px}
+  table.data:not(.wrap) td:last-child{white-space:normal; text-align:left}
+  table.data:not(.wrap) th:last-child{text-align:left}
+  @media (max-width:1100px){table.data:not(.wrap) th,table.data:not(.wrap) td{white-space:normal}}
+</style>
+</head>
+<body>
+<nav class="topbar">
+  <div class="inner">
+    <a class="brand" href="#top">STAR<span>·精读</span></a>
+    <div class="links">
+      <a class="jump" href="#s1">速览</a><a class="jump" href="#s2">问题</a><a class="jump" href="#s3">预测</a><a class="jump" href="#s4">重调度</a><a class="jump" href="#s5">实现</a><a class="jump" href="#s6">实验</a><a class="jump" href="#s7">消融</a><a class="jump" href="#s8">点评</a><a class="jump" href="#s9">术语</a>
+      <a class="lang-toggle" href="en.html" title="Read in English" onclick="try{localStorage.setItem('pr-lang','en')}catch(e){}">EN</a>
+      <button class="theme-toggle" aria-label="切换深色/浅色" title="切换深色/浅色">🌓</button>
+    </div>
+    <div class="linkbar" aria-label="章节导航">
+      <a href="#s1">速览</a><a href="#s2">问题</a><a href="#s3">预测</a><a href="#s4">重调度</a><a href="#s5">实现</a><a href="#s6">实验</a><a href="#s7">消融</a><a href="#s8">点评</a><a href="#s9">术语</a>
+    </div>
+  </div>
+  <div class="progress" id="readProgress" aria-hidden="true"></div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="wrap">
+    <div class="kicker">Paper Reading Notes · HPDC 2026 · arXiv:2510.13668v2</div>
+    <h1>STAR：面向 LLM 推理的 Decode 阶段重调度</h1>
+    <div class="subtitle">论文原文：<i>STAR: Decode-Phase Rescheduling for LLM Inference</i>。核心不是把请求初次分得更均，而是承认<strong>输出长度会在 decode 中持续改写负载</strong>：复用目标 LLM 的隐状态预测剩余长度，再按未来负载在 decode 实例之间迁移请求。</div>
+    <div class="meta">
+      <span>作者：Zhibin Wang、Zetao Hong、Xue Li、Zibo Wang、Shipeng Li、Qingkai Meng、Qing Wang、Chengying Huan、Rong Gu、Sheng Zhong、Chen Tian</span>
+      <span>机构：南京大学 · 阿里巴巴集团</span>
+      <span>论文：<a href="https://arxiv.org/abs/2510.13668v2">arXiv:2510.13668v2</a> · <a href="https://doi.org/10.1145/3806645.3807813">HPDC 2026 / DOI</a></span>
+      <span>版本：v1 2025-10-15 · v2 2026-05-04 · 14 页</span>
+    </div>
+    <div style="margin-top:18px"><span class="pill">Decode Rescheduling</span><span class="pill">LLM-native 长度预测</span><span class="pill">PD Disaggregation</span><span class="pill">KV Cache Migration</span><span class="pill">Load Balancing</span><span class="pill">Goodput</span></div>
+  </div>
+</header>
+
+<div class="wrap">
+<nav class="toc">
+  <h2>阅读导航（图文按讲述顺序穿插）</h2>
+  <ol>
+    <li><a href="#s1">速览：STAR 到底多做了什么</a></li>
+    <li><a href="#s2">问题：初次均衡为何很快失效</a></li>
+    <li><a href="#s3">预测：把目标 LLM 变成自己的预测器</a></li>
+    <li><a href="#s4">重调度：未来方差、候选筛选与迁移</a></li>
+    <li><a href="#s5">系统实现：异步传输与在线开销</a></li>
+    <li><a href="#s6">实验：真实集群、轨迹与规模化</a></li>
+    <li><a href="#s7">消融：需要多准、多久预测一次</a></li>
+    <li><a href="#s8">点评：价值、复现疑点与证据边界</a></li>
+    <li><a href="#s9">术语速查</a></li>
+  </ol>
+</nav>
+
+<section id="s1">
+  <div class="sec-no">01 · Overview</div>
+  <h2 class="sec">速览：把一次分配，改成持续纠偏</h2>
+  <p class="lead">PD 分离把 prefill 与 decode 放到不同资源上，但常见系统在 prefill 结束后只做一次 decode 分配。短请求陆续退出、长请求继续累积 KV Cache 后，最初的均衡会被生成过程本身打破。STAR（smart token-length aware rescheduling）要补的是<strong>运行中的第二次、第三次……调度</strong>。</p>
+  <div class="kv">
+    <div class="item"><div class="k">预测误差</div><div class="v">MAE −49.42%<small>平均 MAE 3,873.2 tokens；论文摘要口径，相比先前 SOTA</small></div></div>
+    <div class="item"><div class="k">预测器规模</div><div class="v">8.4M 参数<small>较对比方法减少 93.28%；复用目标 LLM 隐状态</small></div></div>
+    <div class="item"><div class="k">端到端收益</div><div class="v">最高 2.63× goodput<small>同时满足论文 TTFT 与 TPOT SLO 的请求速率</small></div></div>
+    <div class="item"><div class="k">尾延迟</div><div class="v">P99 TPOT 最多 −75.1%<small> headline 为跨实验最大值，不是所有负载的固定收益</small></div></div>
+  </div>
+  <h3>一张图看懂闭环</h3>
+  <p>请求先经 prefill，随后综合输入长度、预测输出长度与当前负载选择 decode 实例。运行中，各实例持续上传状态与剩余长度预测；调度器触发 decode-to-decode 迁移，KV Cache 随请求转移，客户端仍由代理保持流式连接。</p>
+  <figure class="fig">
+    <img src="figs/fig5.png" alt="STAR system overview with scheduler, prefill and decode instances, length prediction and KV-cache migration">
+    <figcaption><b>Figure 5:</b>System overview.
+      <span class="zh">上方是调度器与状态追踪，下方是 PD 分离实例。关键新增回路是「Token &amp; KV Cache / Length → Len. Pred. → Upload Status → Trigger Migration → Transfer KV Cache」：调度依据从一次性快照变成随生成轨迹更新的状态。</span>
+          <span class="pgref">报告 p.5</span>
+    </figcaption>
+  </figure>
+  <p class="zoom-hint">💡 点击任意图片可查看原始高清大图，再次点击或按 Esc 关闭。</p>
+  <div class="note"><b>读数约定：</b>本页全部数字以论文 v2 原文为准；由本页依据论文配置整理、归纳或换算的内容，均显式标注「<b>整理</b>」「<b>推算</b>」。记号沿用论文：\(N(r)\) 是请求当前累计 token 数，\(\hat N(r)\) 是预测剩余生成长度，\(H\) 是预测时域，\(k\) 是重预测间隔。文中的「无 OOM」仅指论文展示的实验或轨迹，不是对所有负载的保证。</div>
+  <h3>两项贡献必须连起来读</h3>
+  <ul class="tight">
+    <li><b>预测器不是独立 benchmark。</b>四层 MLP 读取目标 LLM 最后一层、最后一个 token 的隐状态，输出<strong>剩余</strong>长度；新生成的 token 会不断提供额外证据。</li>
+    <li><b>重调度也不是简单迁移最长请求。</b>算法先比较当前与未来的跨实例 token 负载方差，再过滤剩余收益不足以摊销迁移成本、或可能撑爆目标端显存的候选，最后选方差下降最大的可行迁移。</li>
+  </ul>
+  <div class="takeaway"><b>一句话评价：</b>STAR 把「模型接下来还要生成多少」变成调度器能消费的未来负载信号。它最适合长输出、长度差异大、PD 分离且 decode 实例间负载持续漂移的服务；对短输出或请求长度高度一致的场景，论文没有证明同样有收益。</div>
+</section>
+
+<section id="s2">
+  <div class="sec-no">02 · Background &amp; Observations</div>
+  <h2 class="sec">问题：为什么 prefill 后的初次均衡不够</h2>
+  <h3>2.1 输出长度直接放大 decode 成本</h3>
+  <p>Prefill 一次处理完整 prompt，生成首 token 并建立 KV Cache，主要优化 <abbr title="Time to First Token">TTFT</abbr>；decode 逐 token 自回归生成，反复读取不断增长的 KV Cache，主要优化 <abbr title="Time per Output Token">TPOT</abbr>。Mooncake（Qin et al., 2025）与 DistServe（Zhong et al., 2024）等 PD 分离系统消除了两阶段的直接干扰，却没有消除长输出带来的 decode 内部差异。</p>
+  <figure class="fig">
+    <img src="figs/fig1.png" alt="Two Gemini requests producing 121 and 1938 output tokens with different load">
+    <figcaption><b>Figure 1:</b>Different output lengths lead to significant load variations across decode instances.
+      <span class="zh">论文的真实 Gemini 示例中，「今天天气如何」输出 121 tokens，「写感谢信」输出 1,938 tokens，相差超过 16 倍。即使每个请求到达时都均分实例，后续每步 decode 所需读取的历史与驻留时间也会迅速分化。</span>
+          <span class="pgref">报告 p.2</span>
+    </figcaption>
+  </figure>
+  <p>这种差异造成两类故障：一是热点实例 KV Cache 超过显存，触发 OOM、重算与可能的级联迁移；二是长序列使注意力读取时间上升，TPOT 尾延迟突破 SLO。PagedAttention（Kwon et al., 2023）改善的是显存分配方式，并不会减少全部活跃请求真实占用的 KV 总量。</p>
+
+  <h3>2.2 数据不是正态分布：短请求很多，超长请求也不少</h3>
+  <p>论文用 DeepSeek-R1-Distill-Qwen-7B 在 ShareGPT 上生成，最大输出 32K tokens，共 1,000 个请求。<strong>29.2%</strong> 少于 1K tokens，<strong>17.3%</strong> 超过 30K tokens；平均输出约 7,542.5 tokens，最大 32,695。</p>
+  <figure class="fig">
+    <img src="figs/fig2.png" alt="ShareGPT output length distribution with 1000 requests and mean 7542.5 tokens">
+    <figcaption><b>Figure 2:</b>Output length distribution.
+      <span class="zh">直方图高度右偏。调度难点不是「所有请求都很长」，而是大量短请求快速退出后，少数超长请求在某些实例上继续占据计算与显存，负载均值随时间失去代表性。</span>
+          <span class="pgref">报告 p.3</span>
+    </figcaption>
+  </figure>
+
+  <h3>2.3 Round-robin 与当前负载均衡都会漂移</h3>
+  <p>Round-robin 只均衡请求条数；FlowKV（Li et al., 2025b）式当前负载均衡看的是分配当时的 KV Cache。Llumnix（Sun et al., 2024）已经支持 live migration，但论文指出其主要依赖当前状态，未针对 PD 分离、长输出 decode 与剩余长度设计未来状态决策。</p>
+  <p>下图在同一 Figure 2 负载、<strong>0.1 requests/s</strong>、1 个 prefill + 3 个 decode 实例上比较两种策略。初始分配合理，并不意味着 3,000 秒后仍均衡。</p>
+  <figure class="fig">
+    <img src="figs/fig3.png" alt="Decode-step latency over time for three decode instances under round-robin and current-load balancing">
+    <figcaption><b>Figure 3:</b>Per-instance decode-step latency over time across three decode instances under PD disaggregation (1 prefill + 3 decode instances).
+      <span class="zh">两种策略的三条实例曲线都出现阶段性分离：长请求驻留的实例逐步升至约 24 ms，而较轻实例可降至约 11 ms。current-load balancing 只能修正分配当下，不能阻止生成过程再次制造差距。</span>
+          <span class="pgref">报告 p.3</span>
+    </figcaption>
+  </figure>
+  <div class="takeaway"><b>问题重述：</b>真正要均衡的不是请求数，也不只是当前 KV 大小，而是<strong>未来一段时间内，各实例还要服务多少 token</strong>。</div>
+
+  <h3>2.4 既有长度预测为什么难直接放进 decode 回路</h3>
+  <ul class="tight">
+    <li><b>Prompt 方法：</b>PiA / Sequence Scheduling（Zheng et al., 2023）修改用户指令，让 LLM 先声明预期长度；无需另训预测器，但有侵入性，可能改变生成行为与质量。</li>
+    <li><b>辅助模型：</b>μ-Serve（Qiu et al., 2024a）使用 bert-base-uncased，TetriInfer（Hu et al., 2024）使用 opt-125m。模型能力弱于目标 LLM，还要额外处理上下文；论文报告上下文从 4K 增至 32K 时 MAE 增大 <strong>3.2×</strong>。</li>
+    <li><b>只在 prefill 后预测一次：</b>无法利用已经生成的内容，也无法消除采样、温度与系统非确定性造成的同 prompt 长度差异。</li>
+  </ul>
+  <figure class="fig">
+    <img src="figs/fig4.png" alt="Prompt-based and auxiliary-model generation length prediction methods">
+    <figcaption><b>Figure 4:</b>Current prediction methods.
+      <span class="zh">上：把长度问题拼入 prompt，让目标 LLM 自报；下：另挂预测模型。STAR 走第三条路：目标 LLM 已经在 decode 中算出隐状态，调度器只增加一个很小的读头，不再让辅助模型重读完整上下文。</span>
+          <span class="pgref">报告 p.4</span>
+    </figcaption>
+  </figure>
+</section>
+
+<section id="s3">
+  <div class="sec-no">03 · Generation Length Prediction</div>
+  <h2 class="sec">预测：目标 LLM 自己提供上下文，小 MLP 只负责读数</h2>
+  <h3>3.1 选哪个内部状态：最后一层、最后一个 token</h3>
+  <p>设目标 LLM 参数为 \(\vartheta\)，输入序列 \(S\) 包含 prompt 与已生成 token，\(Y\) 为剩余输出长度，预测器参数为 \(\theta\)。论文把任务写成回归 \(f_{\theta}:(S)\mapsto p_{\theta}(Y\mid S)\)，但实际不让 \(f_{\theta}\) 重新编码 \(S\)，而是取目标 LLM 最后一层、最后 token 的隐状态 \(h\in\mathbb{R}^{d}\)。</p>
+  <ul class="tight">
+    <li><b>隐状态而非 KV Cache：</b>论文认为单层隐状态同时包含当前 token 与已 attend 的上下文，而单个 token 的 KV 更偏向该 token 自身。</li>
+    <li><b>最后一层而非所有层：</b>避免输入维度与计算随层数增加；最后层已融合前层信息。</li>
+    <li><b>最后 token 而非所有 token：</b>decode 当步天然可得，输入定长，不需要保存或重算全部历史隐状态。这与 EAGLE 系列复用 hidden state 的思路相邻，但用途从投机解码变为剩余长度回归。</li>
+  </ul>
+  <figure class="fig">
+    <img src="figs/fig6.png" alt="MLP consumes the final-layer last-token hidden state to estimate remaining output length">
+    <figcaption><b>Figure 6:</b>Our runtime prediction method: the MLP predictor consumes the hidden state vector of the last token from the final layer to estimate remaining output length.
+      <span class="zh">右侧明确区分「需要最后隐状态」与「不需要保存的历史隐状态、完整 KV Cache、全部中间层」。预测随每次输出前进：论文示意 120 → 80 → 60，目标是剩余量而非重新猜一个固定总长。</span>
+          <span class="pgref">报告 p.5</span>
+    </figcaption>
+  </figure>
+  <div class="math">$$\hat y=w_4\phi\!\left(\mathbf W_3\phi\!\left(\mathbf W_2\phi\!\left(\mathbf W_1h\right)\right)\right),\qquad \phi=\operatorname{ReLU}$$</div>
+  <p>在 DeepSeek-R1-Distill-Qwen-7B 上，\(d=3584\)，三层隐维依次为 \(m_1=2048,m_2=512,m_3=64\)，最后输出一个标量。<b>推算：</b>若四个仿射层均含 bias，参数量为 \((3584\times2048+2048)+(2048\times512+512)+(512\times64+64)+64+1=8,424,065\)，约 8.42M，与 Table 1 的 8.4M 一致。</p>
+
+  <h3>3.2 连续预测：生成得越多，轨迹证据越强</h3>
+  <p>对最终输出 30–32K tokens 的请求，STAR 只看 prompt 时 MAE 为 <strong>18,256 tokens</strong>；生成 8,000 tokens 后降至 <strong>2,929 tokens</strong>。OPT 与 BERT 辅助模型分别受 1,024 与 512 tokens 输入上限影响，长上下文被截断，误差在 20K–30K 已生成 token 区间反而回升。</p>
+  <figure class="fig">
+    <img src="figs/fig7.png" alt="Prediction MAE at different generated-token counts for requests with 30-32K outputs">
+    <figcaption><b>Figure 7:</b>MAE of each prediction model for requests with 30-32K output tokens at different generated tokens.
+      <span class="zh">橙色 LLM-native 曲线随生成进展持续下降；辅助模型先随阶段变化下降、后因截断在长尾阶段上升。注意横轴是「已经生成多少」，不是训练步数；它证明的是运行时重预测的价值。</span>
+          <span class="pgref">报告 p.6</span>
+    </figcaption>
+  </figure>
+  <div class="note"><b>别忽略绝对误差：</b>论文自己强调，平均 MAE <strong>3,873 tokens</strong> 对长输出仍不算小。STAR 并不要求 token 级精确；第 6.5 节的分箱消融才真正回答「调度需要多准」。</div>
+
+  <h3>3.3 训练与对照：按请求切分，避免轨迹泄漏</h3>
+  <p>作者在 vLLM 上运行 DeepSeek-R1-Distill-Qwen-7B / ShareGPT，每隔固定 decode 间隔（例如 20 tokens）记录 \((h_t,y_t)\)，得到 <strong>100K</strong> 样本。原始请求按 <strong>70% / 15% / 15%</strong> 划分训练、验证、测试，同一请求的不同时间片不会跨集合。训练使用 L1 loss、AdamW、单张 H800、最多 100 epochs、early stopping patience 10，以验证 MAE 选模；辅助模型使用同一训练数据。</p>
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/table1.png" alt="Comparison of PiA, mu-Serve, TetriInfer and LLM-native generation length prediction">
+    <figcaption><b>Table 1:</b>Comparison of various generation length prediction methods.
+      <span class="zh">LLM-native：8.4M 参数、约 1 小时训练、平均 MAE 3,873.2，batch 1 / 10 推理延迟 1.33 / 2.4 ms。TetriInfer 为 125M、约 1 天、MAE 7,658.1、65.3 ms（batch 10）；PiA 虽免训练，却需 7B 目标模型参与，batch 10 达 15.3 s。</span>
+          <span class="pgref">报告 p.7</span>
+    </figcaption>
+  </figure></div>
+  <p>论文据此类结果报告 MAE 降低 <strong>49.42%</strong>、参数减少 <strong>93.28%</strong>、开销降低 <strong>96.26%</strong>。另一个运行注入口径见第 5.3 节：RTX 4090D 上 batch 10 预测为 <strong>1.40 ms</strong>，与 Table 1 的 2.4 ms 属于不同报告语境，本页不将两者混成同一个测量值。</p>
+</section>
+
+<section id="s4">
+  <div class="sec-no">04 · Decode Rescheduling</div>
+  <h2 class="sec">重调度：优化未来负载方差，而不是追逐当前最低点</h2>
+  <h3>4.1 用 batched-token 总数统一时间与显存</h3>
+  <p>对实例集合 \(\mathcal I\)，实例 \(i\) 上请求集合为 \(B_i\)。当前 token 负载 \(N_i(B_i)=\sum_{r\in B_i}N(r)\)。论文用 batched-token 总数同时近似 decode 迭代时间与 KV Cache 占用：前者随需读取的历史 token 近似线性增长，后者因每 token KV 大小固定而线性增长。</p>
+  <figure class="fig">
+    <img src="figs/fig8.png" alt="Decode execution time and KV-cache usage versus batched-token count">
+    <figcaption><b>Figure 8:</b>Relationship between cost metrics and number of batched tokens.
+      <span class="zh">左：decode 执行时间随 batched tokens 增长；右：KV Cache 也随其增长。这个代理让同一套 token-load 方差同时服务于 TPOT 均衡与 OOM 防护，但它是论文实测区间的近似模型，不是覆盖所有 batch/shape 的通用延迟定律。</span>
+          <span class="pgref">报告 p.8</span>
+    </figcaption>
+  </figure>
+  <div class="math">$$\sigma_0^2=\operatorname{Var}\!\left(\{N_i(B_i)\}\right),\qquad \hat\sigma^2=\sigma_0^2+\sum_{t=1}^{\infty}\beta_t\operatorname{Var}\!\left(\{\hat N_i(B_{i,t})\}\right)$$</div>
+  <p>\(\hat N_i(B_{i,t})\) 是实例在未来第 \(t\) 步的预测 token 负载，\(\beta_t\) 调节当前与各未来时刻的重要性；实际 Algorithm 1 使用有限时域 \(H\)。未来状态只由<strong>当前活跃请求</strong>的剩余长度推演，不预测未来到达，也不预测同一 query 的后续请求。</p>
+
+  <h3>4.2 三阶段筛选：实例 → 请求 → 最优可行迁移</h3>
+  <figure class="fig">
+    <img src="figs/fig9.png" alt="Scheduler workflow classifying instances, simulating source-target pairs and selecting optimal migration">
+    <figcaption><b>Figure 9:</b>Workflow of the scheduler.
+      <span class="zh">① 从 overloaded / underloaded 实例开始；② 枚举 source-target 请求组合并模拟；③ 选最优可行迁移。worker 预先计算未来负载摘要，scheduler 只做聚合与增量更新，避免在每个候选上重放整个实例轨迹。</span>
+          <span class="pgref">报告 p.8</span>
+    </figcaption>
+  </figure>
+  <ol>
+    <li><b>实例分类：</b>计算 \(w_i=\sum_{t=1}^{H}\beta_t\hat N_i(B_{i,t})\)。overloaded 集合看加权未来负载：\(\mathcal O=\{i\mid w_i&gt;(1+\theta)\bar w\}\)。论文原式的 underloaded 集合则是 \(\mathcal U=\{i\mid N_i(B_{i,0})&lt;(1+\theta)\bar w\}\)，使用当前负载。</li>
+    <li><b>候选枚举：</b>遍历 \((s,t)\in\mathcal O\times\mathcal U\)。请求必须满足 \(\hat N(r)&gt;C_{\mathrm{mig}}/\bar T_{\mathrm{exec}}\)，确保剩余工作足以摊销迁移成本；同时满足 \(N_t(B_{t,0})+\hat N(r)\le C_{\mathrm{mem}}\)，避免目标端近期 OOM。</li>
+    <li><b>最优可行选择：</b>有预测时聚合 worker 模拟并计算未来方差；无预测时只计算当前方差。每轮执行使时间加权 token-load 方差下降最多的候选，无有益候选则不迁移。</li>
+  </ol>
+  <div class="note"><b>复现注意（保留原式）：</b>Algorithm 1 的 \(\mathcal U\) 确实写成 \(&lt;(1+\theta)\bar w\)，不是常见的 \((1-\theta)\bar w\)；而 \(\mathcal O\) 用 \(w_i\)、\(\mathcal U\) 用 \(N_i(B_{i,0})\)，两者也不完全对称。论文未在正文进一步解释，本页不擅自修正，建议复现时优先核对作者代码与阈值定义。</div>
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/algo1.png" alt="Algorithm 1 Decode Rescheduling pseudocode with classification, candidate enumeration and best-feasible selection">
+    <figcaption><b>Algorithm 1:</b>Decode Rescheduling.
+      <span class="zh">34 行伪码对应上述三阶段。第 20 行是迁移成本门槛，第 21 行是目标端显存门槛，第 29–30 行用预测模拟未来方差；关闭预测时第 32 行退化为当前方差。</span>
+          <span class="pgref">报告 p.9</span>
+    </figcaption>
+  </figure></div>
+
+  <h3>4.3 为什么要 worker 预聚合</h3>
+  <p>令 \(n=|\mathcal I|\)，\(R_{\max}\) 为单实例最大活跃请求数。朴素实现每个候选都重算 \(H\) 步、最多 \(R_{\max}\) 个请求的轨迹，每调度间隔复杂度为：</p>
+  <div class="math">$$O\!\left(n+|\mathcal O||\mathcal U|R_{\max}^{2}H\right)\quad\longrightarrow\quad O\!\left(n+|\mathcal O||\mathcal U|R_{\max}H\right)$$</div>
+  <p>右侧是 worker 先以 \(O(R_{\max}H)\) 生成未来负载摘要、scheduler 每个候选只更新源与目标摘要后的复杂度。论文报告在 <strong>256 个实例</strong>时计算仍低于 <strong>300 ms</strong>，且可与 decode 计算重叠；规模化实验的边界见第 6 节。</p>
+  <div class="takeaway"><b>算法核心：</b>预测不是为了排行榜上的低 MAE，而是让迁移选择看到「现在搬能降多少」与「不久后是否还会再失衡」。成本与显存过滤则防止为了方差漂亮而引入更差的尾延迟或目标端 OOM。</div>
+</section>
+
+<section id="s5">
+  <div class="sec-no">05 · System Implementation</div>
+  <h2 class="sec">系统实现：预测、调度与传输都要藏在 decode 后面</h2>
+  <h3>5.1 约 6,000 行代码，落在 vLLM 0.9.2 上</h3>
+  <p>STAR 由三部分组成：自定义 MLP 及训练/评测脚本、独立的重调度模块、协调 decode-to-decode 迁移的 proxy。底层复用 vLLM 的 PD 分离与官方 <abbr title="NVIDIA Inference Transfer Library">NIXL</abbr> KV 传输能力；作者还实现事件驱动模拟器，用于超过实体 8 卡集群的规模化实验。</p>
+  <ul class="tight">
+    <li><b>迁移期间：</b>被迁移请求暂停，NIXL 异步传输其 KV Cache；源 batch 中其他请求继续 decode，不被这次传输阻塞。</li>
+    <li><b>客户端视角：</b>proxy 与处理实例解耦，保持持久流式连接并继续转发响应，目标是让 decode 实例切换对用户透明。</li>
+    <li><b>调度视角：</b>worker 持续监测本地状态、取预测并做未来模拟；scheduler 周期性收集预计算报告，而不是同步扫描所有请求的完整历史。</li>
+  </ul>
+
+  <h3>5.2 预测间隔不是越小越好</h3>
+  <p>RTX 4090D 上，batch 10 预测耗时 <strong>1.40 ms</strong>；50% KV Cache 占用时，一次 decode 迭代约 <strong>18.23 ms</strong>。若每步都预测，额外开销为 \(1.40/18.23=7.68\%\)。每 \(k\) 步预测一次，论文给出的开销与两次预测间最大负载增长分别为：</p>
+  <div class="math">$$\text{prediction overhead}=\frac{1.40}{18.23\,k},\qquad \text{workload growth bound}=\frac{k}{l}$$</div>
+  <p>其中 \(l\) 是实例上请求平均长度，论文设置约 2,000 tokens。取 \(k=20\) 时，预测开销为 <strong>0.38%</strong>，论文报告误差低于 <strong>1%</strong>；以 \(l=2000\) 代入，增长界 \(k/l\) 为 <strong>1%</strong>（整理代入）。Table 4 进一步显示，每步预测反而不如 20 步一次，因为它不仅增加计算，还可能触发不必要的迁移。</p>
+  <div class="note"><b>开销账本还缺的一角：</b>论文给出了预测耗时、调度复杂度与异步传输设计，但未见按请求 KV 大小拆分的迁移暂停时间、传输时间与排队延迟分布。因而「非迁移请求不被阻塞」有系统机制支持，「被迁移请求尾延迟增加多少」仍需单独补测。</div>
+</section>
+
+<section id="s6">
+  <div class="sec-no">06 · Evaluation</div>
+  <h2 class="sec">实验：真实收益、运行轨迹与规模化证据</h2>
+  <h3>6.1 实验配置与比较口径</h3>
+  <div class="tbl-wrap"><table class="data wrap">
+    <caption>实验配置速查（依据论文第 6.1 节整理，非论文原表）</caption>
+    <thead><tr><th>维度</th><th>配置</th><th>阅读时要注意</th></tr></thead>
+    <tbody>
+      <tr><td>小集群</td><td>4×RTX 4090D，1 prefill + 3 decode；40 核 Xeon Gold 5418Y，120 GB 内存，CUDA 12.2</td><td>小集群使用 W8A8 量化</td></tr>
+      <tr><td>大集群</td><td>8×H800，2 prefill + 6 decode；40 核 Xeon Platinum 8458P，400 GB 内存，CUDA 12.8</td><td>更大规模只由模拟器评估</td></tr>
+      <tr><td>模型与负载</td><td>DeepSeek-R1-Distill-Qwen-7B、Qwen3-14B；ShareGPT（默认）与 Alpaca</td><td>prompt 与 output 均支持至 32K；论文未逐一标注每幅曲线的模型配置</td></tr>
+      <tr><td>共同基座</td><td>vLLM 0.9.2 PD 分离；所有策略在 prefill→decode 初次分配时都使用实时 KV-cache 负载均衡</td><td>对比 isolates 运行期重调度与预测，而非更换初次分配器</td></tr>
+      <tr><td>四个变体</td><td>vLLM；STAR w/o prediction；STAR w/ prediction；STAR Oracle</td><td>Oracle 获得活跃请求真实剩余长度，是预测上限</td></tr>
+      <tr><td>SLO / goodput</td><td>TTFT ≤ 1 s；TPOT ≤ 25 ms（7B）或 50 ms（14B）</td><td>goodput 只计满足 SLO 的请求，不等于原始 throughput</td></tr>
+      <tr><td>迁移网络</td><td>模拟与迁移成本模型采用 25 Gbps，沿用 DistServe 跨节点互连设置</td><td>不代表已覆盖 NVLink、100/200 GbE 或拥塞网络</td></tr>
+    </tbody>
+  </table></div>
+  <p>Table 2 显示两套负载都高度长尾：ShareGPT 输出均值 7,542、P50 1,536、P90 32,670；Alpaca 输出均值 8,596、P50 987、P90 32,690。超过 15% 的 ShareGPT 请求生成超过 25K tokens。</p>
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/table2.png" alt="Workload statistics for ShareGPT and Alpaca input and output lengths">
+    <figcaption><b>Table 2:</b>Workload Statistics.
+      <span class="zh">均值远大于中位数，P90 已接近 32K 截断点。评估收益因此必须放在高负载与尾延迟语境里看；只报平均请求长度会严重低估活跃长请求对 decode 的支配。</span>
+          <span class="pgref">报告 p.9</span>
+    </figcaption>
+  </figure></div>
+
+  <h3>6.2 端到端：重调度先获益，预测再向前看</h3>
+  <figure class="fig">
+    <img src="figs/fig10.png" alt="Goodput throughput and P99 TPOT on ShareGPT and Alpaca across small and large clusters">
+    <figcaption><b>Figure 10:</b>Overall performance on ShareGPT and Alpaca datasets.
+      <span class="zh">九面板依次展示小集群 ShareGPT（a–c）、小集群 Alpaca（d–f）与大集群 ShareGPT（g–i）的 goodput、throughput、P99 TPOT。读图时先固定请求率，再比较 vLLM → 无预测重调度 → 有预测重调度，才能分离两部分贡献。</span>
+          <span class="pgref">报告 p.10</span>
+    </figcaption>
+  </figure>
+  <ul class="tight">
+    <li><b>大集群 ShareGPT，0.20 req/s：</b>throughput 从 0.107 提至 0.145（重调度，+35.5%），再到 0.159 req/s（预测，再 +9.7%）；goodput 从 0.102 → 0.142（+39.2%）→ <strong>0.157 req/s</strong>（再 +10.6%）。</li>
+    <li><b>同一工作点 P99 TPOT：</b>39.57 → 31.72 → <strong>26.49 ms</strong>。预测的贡献不是代替迁移，而是让迁移时机与目标更接近 Oracle。</li>
+    <li><b>小集群 ShareGPT，0.17 req/s：</b>P99 TPOT 96.3 → 28.3 → <strong>24.3 ms</strong>。论文摘要另报告全实验最高 <strong>2.63× goodput</strong> 与最多 <strong>75.1%</strong> P99 TPOT 降低；这些是峰值口径，应与上述固定工作点数字分开。</li>
+  </ul>
+
+  <h3>6.3 负载均衡：预测把方差压到接近 Oracle</h3>
+  <p>在 ShareGPT 高负载、3 个真实 decode 实例、2,000 秒轨迹上，Figure 11 给出的平均执行时间方差分别为：vLLM <strong>8.624</strong>、STAR 无预测 <strong>1.851</strong>、STAR 有预测 <strong>0.780</strong>、Oracle <strong>0.741 ms²</strong>。</p>
+  <figure class="fig">
+    <img src="figs/fig11.png" alt="Execution-time variance across vLLM, STAR without and with prediction, and Oracle">
+    <figcaption><b>Figure 11:</b>Execution time variance across different scheduling algorithms on high-load dataset.
+      <span class="zh">橙色 vLLM 的方差尖峰最高约 30 ms²；红色无预测重调度已明显抑制，绿色预测进一步贴近蓝色 Oracle 的低位区间。图内虚线与标签是 2,000 秒平均值，不是某一瞬间的方差。</span>
+          <span class="pgref">报告 p.11</span>
+    </figcaption>
+  </figure>
+
+  <h3>6.4 OOM 轨迹：不仅更少迁移，也更早迁对请求</h3>
+  <figure class="fig">
+    <img src="figs/fig12.png" alt="Small-cluster runtime traces of maximum KV-cache usage, OOM periods and rescheduling events">
+    <figcaption><b>Figure 12:</b>Runtime traces on the small cluster. The curve shows the maximum decode-instance KVCache usage; the dashed line marks the 99% threshold; shaded regions indicate when OOM occurs; vertical ticks denote rescheduling events.
+      <span class="zh">vLLM：OOM 199.2 s、重调度 0 次；无预测 STAR：OOM 8.9 s、69 次；有预测 STAR：OOM 0 s、65 次；Oracle：OOM 0 s、51 次。预测相比无预测少 4 次迁移且消除该轨迹 OOM，Oracle 又少 14 次，支持「更早、更准地迁移」而非「迁得越多越好」。</span>
+          <span class="pgref">报告 p.11</span>
+    </figcaption>
+  </figure>
+  <p>图中曲线是各 decode 实例 KV Cache 使用率的最大值，虚线为 99% 阈值。带预测 STAR 与 Oracle 在这段轨迹中始终低于阈值；这是一段实验证据，不应外推为所有到达率、上下文和显存配置下都不会 OOM。</p>
+
+  <h3>6.5 规模化：256 实例结果是什么证据，也不是什么证据</h3>
+  <p>事件驱动模拟器复用真实系统的调度与迁移逻辑，decode 迭代时间来自真实测量，迁移开销按 KV 大小与 25 Gbps 带宽计算。8 实例时请求率为 0.3 req/s，随后随规模线性增加；配置从 <strong>2P/6D</strong> 到 <strong>64P/192D</strong>，即总实例数 8 → 256。</p>
+  <figure class="fig">
+    <img src="figs/fig13.png" alt="Execution-time variance comparison for six cluster sizes up to 64 prefill and 192 decode instances at 25 Gbps">
+    <figcaption><b>Figure 13:</b>Execution time variance comparison across different cluster sizes under 25 Gbps transfer speed.
+      <span class="zh">六个规模下，重调度都压低执行时间方差，预测版本接近 Oracle。关键边界：模拟器直接使用<strong>真实剩余长度</strong>充当 Oracle 预测，并未把第 4 节学习到的 MLP 误差带入大规模运行；因此它验证的是算法与调度开销的可扩展性，不是「真实预测器在 256 实例上仍同样准确」。</span>
+          <span class="pgref">报告 p.12</span>
+    </figcaption>
+  </figure>
+  <div class="takeaway"><b>证据分层：</b>4×4090D 与 8×H800 是真实系统端到端结果；8–256 总实例是带真实测量参数的模拟结果；后者还使用 Oracle 剩余长度。把三者都写成「真实集群扩展到 256 实例」会超出论文证据。</div>
+</section>
+
+<section id="s7">
+  <div class="sec-no">06 · Robustness &amp; Ablations</div>
+  <h2 class="sec">消融：调度需要足够分辨未来，不需要精确到个位 token</h2>
+  <h3>7.1 预测粒度：6-bin 保住大部分收益，2-bin 回到基线</h3>
+  <p>作者把连续剩余长度改成非均匀分箱：2-bin 为 \([0,8K),[8K,32K]\)；4-bin 为 \([0,4K),[4K,8K),[8K,16K),[16K,32K]\)；6-bin 进一步细分 0–8K 区间。分箱边界围绕「是否快结束、是否值得迁移」而非均匀切分。</p>
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/table3.png" alt="Prediction accuracy sensitivity with full, 6-bin, 4-bin, 2-bin and no prediction">
+    <figcaption><b>Table 3:</b>Prediction accuracy sensitivity on the large cluster.
+      <span class="zh">Full / 6-bin / 4-bin / 2-bin / No pred. 的 goodput 分别为 0.157 / 0.155 / 0.148 / 0.142 / 0.142。6-bin 相比 Full 仅多 0.42 ms P99 TPOT（26.91 vs 26.49 ms），保住 9.15% goodput gain；2-bin 虽把 P99 从 31.72 微降至 31.47 ms，goodput gain 已归零。</span>
+          <span class="pgref">报告 p.12</span>
+    </figcaption>
+  </figure></div>
+  <p>这说明调度容忍离散化误差，但必须至少区分「很快结束」「中等剩余」「仍然很长」等不同迁移价值。它与平均 MAE 3,873 tokens 并不矛盾：回归误差可以不小，只要候选排序与未来负载估计仍足够可靠。</p>
+
+  <h3>7.2 预测频率：20 次 decode 迭代是实测最优点</h3>
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/table4.png" alt="Prediction interval tradeoff comparing 1, 20 and 100 decode iterations">
+    <figcaption><b>Table 4:</b>Prediction-interval tradeoff on the large cluster.
+      <span class="zh">每 1 / 20 / 100 次迭代预测的 goodput 为 0.148 / 0.157 / 0.145，P99 TPOT 为 27.84 / 26.49 / 29.43 ms。过频会增加预测开销与无效迁移，过疏会让调度依据过期；20 iter 是论文大集群设置下的最优点，不应直接当成所有模型的固定常数。</span>
+          <span class="pgref">报告 p.12</span>
+    </figcaption>
+  </figure></div>
+  <div class="takeaway"><b>两组消融合起来读：</b>STAR 的工程设计不是「尽可能频繁地得到最精确长度」，而是找到<strong>预测粒度 × 更新频率 × 迁移成本</strong>的工作点。20 iter 与 6-bin 恰好说明：足够有用的信号，比昂贵而精细的信号更重要。</div>
+</section>
+
+<section id="s8">
+  <div class="sec-no">08 · Commentary</div>
+  <h2 class="sec">点评：真正的贡献是调度信号闭环，复现仍有几处要看代码</h2>
+  <h3>8.1 为什么这篇值得读</h3>
+  <ul class="tight">
+    <li><b>问题切得准。</b>它把长推理服务的失衡解释为时间演化问题，而不是再发明一个初次分配启发式。</li>
+    <li><b>模型与系统形成闭环。</b>目标 LLM 提供隐状态，小 MLP 提供未来信号，worker 预模拟降低调度复杂度，NIXL 与 proxy 把决策落成在线迁移；预测消融又反向证明系统不需要无限精确。</li>
+    <li><b>对照拆得清楚。</b>无预测 STAR、预测 STAR、Oracle 三层比较把「迁移本身」「预测增益」「完美预测上限」分开；Figure 12 的迁移次数与 OOM 时长比单一 goodput 更有解释力。</li>
+    <li><b>与合集的 PP 调度互补。</b>Revisiting Pipeline Parallelism 在流水线 stage / microbatch 间减少 bubble；STAR 在 PD 分离的 decode 实例间重分配剩余生成工作。前者调流水线时间形状，后者追请求未来长度，两者可组合而非互相替代。</li>
+  </ul>
+
+  <h3>8.2 技术来源一览</h3>
+  <div class="tbl-wrap"><table class="data wrap">
+    <caption>技术来源与 STAR 的改造（按论文行内引用整理，非论文原表）</caption>
+    <thead><tr><th>组件</th><th>论文标注的上游</th><th>STAR 的改造 / 集成</th></tr></thead>
+    <tbody>
+      <tr><td>PD 分离</td><td>DistServe（Zhong et al., 2024）；Mooncake（Qin et al., 2025）</td><td>保留 PD 资源分工，把一次性 prefill→decode 分配扩展为运行期 decode→decode 重调度</td></tr>
+      <tr><td>KV 管理与服务基座</td><td>vLLM / PagedAttention（Kwon et al., 2023）</td><td>基于 vLLM 0.9.2 增加约 6,000 LoC，引入预测器、独立 rescheduler 与 migration proxy</td></tr>
+      <tr><td>长度预测</td><td>PiA / Sequence Scheduling（Zheng et al., 2023）；μ-Serve（Qiu et al., 2024a）；TetriInfer（Hu et al., 2024）</td><td>不改 prompt、不重跑辅助模型；复用目标 LLM 最后层最后 token 隐状态并持续更新剩余长度</td></tr>
+      <tr><td>运行时迁移</td><td>Llumnix（Sun et al., 2024）；FlowKV（Li et al., 2025b）</td><td>从当前状态均衡扩展到预测未来 token-load 方差，并显式过滤迁移成本与目标显存</td></tr>
+      <tr><td>KV 传输</td><td>vLLM 官方 NIXL 组件（论文未列独立文献条目）</td><td>异步迁移被暂停请求的 KV Cache，源 batch 其他请求继续执行，proxy 保持客户端流式连接</td></tr>
+    </tbody>
+  </table></div>
+  <p class="tbl-note">引用年份与命名沿用论文行内标注及参考文献；本页未逐条重审这些上游论文。</p>
+
+  <h3>8.3 文内复现疑点</h3>
+  <ul class="tight">
+    <li><b>分类公式不对称：</b>Algorithm 1 的 underloaded 判定使用当前负载与 \((1+\theta)\bar w\)，overloaded 使用加权未来负载与同一正号阈值。可能是作者刻意设计，也可能是排版问题；正文未解释，复现不能自行改成负号后仍声称复刻。</li>
+    <li><b>MLP 搜索范围与最终配置不一致：</b>第 4.2 节最终 \(m_1=2048\)，第 4.4 节却称 hidden dimensions 搜索范围为 256–1024。未见补充说明 2048 是否来自搜索外手工配置或其他维度安排。</li>
+    <li><b>未提供代码 / artifact 链接：</b>全文给出实现规模、训练配置与伪码，但未见 STAR 代码仓库或 artifact 地址；上述两点因此尤其需要作者配置或实现来消解。</li>
+  </ul>
+
+  <h3>8.4 未披露、值得补测</h3>
+  <ul class="tight">
+    <li><b>跨模型与跨分布泛化：</b>预测器以 DeepSeek-R1-Distill-Qwen-7B / ShareGPT 构建，未见对 Qwen3-14B 的独立预测 MAE、跨数据集零样本迁移或不同采样温度的系统误差曲线；值得测试是否每个目标模型都需重训。</li>
+    <li><b>被迁移请求的代价：</b>未见按 KV 大小报告暂停时长、P99 迁移时间、传输期间排队与目的端恢复开销；建议同时报告非迁移者收益与被迁移者尾延迟。</li>
+    <li><b>真实规模化与预测误差耦合：</b>超过 8 卡的部分只做了使用 Oracle 剩余长度的模拟；值得在真实多节点、真实 MLP 预测与动态网络拥塞下联合验证。</li>
+    <li><b>统计稳定性：</b>未见多次重复运行、置信区间或显著性检验；ShareGPT / Alpaca 的长尾和高负载方差尖峰使单轨迹结果尤其需要重复实验。</li>
+    <li><b>负载模型覆盖：</b>batched-token 线性代理来自论文实测配置，未见对更宽 batch、chunked prefill 混合、MoE、多模态或不同量化 kernel 的拟合误差与调度敏感性。</li>
+  </ul>
+  <div class="takeaway"><b>最终判断：</b>STAR 的系统思想扎实，真实小集群证据也有说服力：迁移本身已有效，未来长度预测进一步把方差与 OOM 压低，并接近 Oracle。但峰值 goodput 不应脱离具体 SLO 与负载引用；256 实例结果不能替代真实预测器的多节点验证。最值得跟进的是代码配置核对、被迁移请求尾延迟，以及跨模型 / 跨数据分布的预测泛化。</div>
+</section>
+
+<section id="s9">
+  <div class="sec-no">Glossary</div>
+  <h2 class="sec">术语速查</h2>
+  <p class="muted">阅读中遇到缩写，可随时回到这里；正文里的缩写也可悬停查看释义。</p>
+  <div class="tbl-wrap"><table class="data">
+    <caption>阅读术语表（正文中带虚线下划线的缩写悬停可见）</caption>
+    <thead><tr><th>缩写 / 符号</th><th>全称</th><th>一句话解释</th></tr></thead>
+    <tbody>
+      <tr><td>STAR</td><td>Smart Token-Length Aware Rescheduling</td><td>用剩余长度预测引导 decode 实例间请求重调度的系统</td></tr>
+      <tr><td>PD</td><td>Prefill–Decode Disaggregation</td><td>把 prompt 处理与自回归 decode 分配到不同资源</td></tr>
+      <tr><td>TTFT</td><td>Time to First Token</td><td>请求到首个输出 token 的延迟，主要对应 prefill</td></tr>
+      <tr><td>TPOT</td><td>Time per Output Token</td><td>后续每个输出 token 的延迟，本文看 P99 尾部</td></tr>
+      <tr><td>SLO</td><td>Service-Level Objective</td><td>本文设为 TTFT ≤ 1 s，TPOT 依模型 ≤ 25 / 50 ms</td></tr>
+      <tr><td>Goodput</td><td>SLO-compliant throughput</td><td>只统计同时满足 TTFT 与 TPOT SLO 的有效请求速率</td></tr>
+      <tr><td>KV Cache</td><td>Key–Value Cache</td><td>自回归 decode 复用的历史键值状态，随生成长度增长</td></tr>
+      <tr><td>MAE</td><td>Mean Absolute Error</td><td>预测剩余长度与真实剩余长度之平均绝对误差，单位 tokens</td></tr>
+      <tr><td>MLP</td><td>Multilayer Perceptron</td><td>本文用四层 ReLU 网络把最后隐状态映射为剩余长度</td></tr>
+      <tr><td>NIXL</td><td>NVIDIA Inference Transfer Library</td><td>用于异步 KV Cache 传输的 vLLM 官方组件</td></tr>
+      <tr><td>Oracle</td><td>Perfect remaining-length predictor</td><td>直接知道活跃请求真实剩余长度，提供预测调度上限</td></tr>
+      <tr><td>\(N(r)\) / \(\hat N(r)\)</td><td>Current / predicted remaining tokens</td><td>请求当前累计 token 数 / 预计还要生成的 token 数</td></tr>
+      <tr><td>\(H\) / \(\beta_t\)</td><td>Horizon / time weight</td><td>调度向前看的步数 / 各未来时刻负载方差的权重</td></tr>
+      <tr><td>\(R_{\max}\)</td><td>Maximum requests per instance</td><td>调度复杂度分析中的单实例最大活跃请求数</td></tr>
+    </tbody>
+  </table></div>
+</section>
+</div><!-- /wrap -->
+
+<button class="back-top" id="backTop" aria-label="回到顶部" title="回到顶部">↑</button>
+<div class="lightbox" id="lightbox" role="dialog" aria-label="图片大图预览">
+  <button class="lb-close" id="lbClose" aria-label="关闭">×</button><img id="lbImg" src="" alt=""><div class="lb-cap" id="lbCap"></div>
+</div>
+<footer><div class="wrap">
+  本页面为 HPDC 2026《STAR: Decode-Phase Rescheduling for LLM Inference》的中文精读笔记。论文共 13 Figure、4 Table、1 Algorithm，全部图片以 300 DPI 摘自原文并按比例展示；中文解读与「整理 / 推算」为编者观点。<br>
+  原文：<a href="https://arxiv.org/abs/2510.13668v2">arXiv:2510.13668v2</a> · <a href="https://doi.org/10.1145/3806645.3807813">DOI: 10.1145/3806645.3807813</a> · <a href="../../index.html#inference">返回论文精读合集</a><br>
+  <span style="opacity:.75">支持深色模式 · 点击图片看原图 · 中 / EN 切换 · 打印友好</span>
+</div></footer>
+
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js" integrity="sha384-cMkvdD8LoxVzGF/RPUKAcvmm49FQ0oxwDF3BGKtDXcEc+T1b2N+teh/OJfpU0jr6" crossorigin="anonymous"></script>
+<!--
+  MAINTAINER NOTE — inline-math delimiter vs literal dollar signs
+  ==============================================================
+  The auto-render config below registers both $$...$$ (display) and a single-dollar
+  inline delimiter. The single-dollar form is fine for a page whose only dollar
+  signs are math, but it silently corrupts any page that also quotes USD costs:
+  the renderer pairs the dollar signs of two amounts into one formula and typesets
+  all the prose between them as italic gibberish. The source stays 100% valid
+  HTML, so structural checks cannot see it — only a browser can.
+
+  RULE: if the paper reports costs / prices / dollar amounts in the prose, delete
+        the single-dollar entry below and write inline math as \( ... \).
+        Keep $$...$$ for display math.
+
+  Why the default is not removed here: many pages legitimately use single-dollar
+  math, and dropping the delimiter would turn every one of those into literal
+  text. So the default stays and two checks guard the edge:
+    * scripts/validate.py      — flags source-level single-dollar vs prose-amount conflicts
+    * scripts/render_assert.py — loads the page in Chromium and asserts every
+                                 amount still appears literally in the rendered text
+-->
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js" integrity="sha384-hCXGrW6PitJEwbkoStFjeJxv+fSOOQKOPbJxSfM6G5sWZjAyWhXiTIIAmQqnlLlh" crossorigin="anonymous" onload="renderMathInElement(document.body, {delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],throwOnError:false});"></script>
+<script>
+(function(){
+  // 深色模式:记忆偏好,默认跟随系统
+  var KEY = 'pr-theme';
+  function apply(t){
+    document.documentElement.setAttribute('data-theme', t);
+    try{ localStorage.setItem(KEY, t); }catch(e){}
+  }
+  var saved = null;
+  try{ saved = localStorage.getItem(KEY); }catch(e){}
+  if (!saved) saved = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  apply(saved);
+  document.querySelector('.theme-toggle').addEventListener('click', function(){
+    var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    apply(cur);
+  });
+
+  // lightbox:点击图片查看原图
+  var lb = document.getElementById('lightbox'), lbImg = document.getElementById('lbImg'), lbCap = document.getElementById('lbCap');
+  function openLb(img){
+    lbImg.src = img.currentSrc || img.src;
+    lbImg.alt = img.alt || '';
+    var cap = img.closest('figure');
+    lbCap.textContent = cap ? cap.querySelector('figcaption').innerText.replace(/\s+/g, ' ').trim() : '';
+    lb.classList.add('open');
+    document.body.style.overflow = 'hidden';
+  }
+  function closeLb(){ lb.classList.remove('open'); document.body.style.overflow = ''; }
+  document.querySelectorAll('figure.fig img').forEach(function(img){
+    img.addEventListener('click', function(){ openLb(img); });
+  });
+  document.getElementById('lbClose').addEventListener('click', closeLb);
+  lb.addEventListener('click', function(e){ if (e.target === lb) closeLb(); });
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape') closeLb(); });
+
+  // 回到顶部
+  var bt = document.getElementById('backTop');
+  window.addEventListener('scroll', function(){
+    if (window.scrollY > 500) bt.classList.add('show'); else bt.classList.remove('show');
+  });
+  bt.addEventListener('click', function(){ window.scrollTo({top:0, behavior:'smooth'}); });
+
+  // 阅读进度条 + 窄屏章节条自动跟随当前小节
+  var pr = document.getElementById('readProgress');
+  var bar = document.querySelector('.topbar .linkbar');
+  var jumpLinks = bar ? [].slice.call(bar.querySelectorAll('a')) : [];
+  function syncProgress(){
+    var h = document.documentElement.scrollHeight - window.innerHeight;
+    var y = window.scrollY || document.documentElement.scrollTop;
+    if (pr) pr.style.transform = 'scaleX(' + (h > 0 ? Math.min(1, Math.max(0, y / h)) : 0) + ')';
+    if (!jumpLinks.length) return;
+    // 高亮当前小节对应 chip
+    var active = null;
+    for (var i = 0; i < jumpLinks.length; i++){
+      var t = document.getElementById(jumpLinks[i].getAttribute('href').slice(1));
+      if (t && t.getBoundingClientRect().top <= 90) active = jumpLinks[i];
+    }
+    for (var j = 0; j < jumpLinks.length; j++){
+      if (jumpLinks[j] === active){
+        jumpLinks[j].style.color = 'var(--accent)';
+        jumpLinks[j].style.borderColor = 'var(--accent)';
+        // 让当前 chip 滚入可视区(仅窄屏条内部滚动,不影响页面)
+        if (active.offsetLeft < bar.scrollLeft ||
+            active.offsetLeft + active.offsetWidth > bar.scrollLeft + bar.clientWidth){
+          bar.scrollLeft = Math.max(0, active.offsetLeft - 16);
+        }
+      } else {
+        jumpLinks[j].style.color = '';
+        jumpLinks[j].style.borderColor = '';
+      }
+    }
+  }
+  var ticking = false;
+  window.addEventListener('scroll', function(){
+    if (!ticking){
+      ticking = true;
+      (window.requestAnimationFrame || setTimeout)(function(){ syncProgress(); ticking = false; });
+    }
+  }, {passive:true});
+  window.addEventListener('resize', syncProgress);
+  syncProgress();
+})();
+</script>
+
+</body>
+</html>
