@@ -202,5 +202,5 @@ NVFP4 低精度推理在延迟敏感(交互式)场景下的精度救星:**步骤
 ## 说明
 
 - 各精读页此前以独立仓库发布(`ReSET-Project-Page`、`MMLongEmbed-PaperReading-Page`、`FreeToken-Project-Page`、`Declarative-Attention-Project-Page`、`DeepSeek-V4.1-Flash-Project-Page`、`Elastic-Attention-Project-Page`、`CoWindow-Attention-Project-Page`),现已整合至本仓库;旧仓库与其 Pages 链接暂时保留,后续可归档。
-- 分类调整历史:注意力层的工作(Declarative / Random / Elastic Attention)已从 `efficient-inference/` 移至 `attention-kv-cache/`,旧链接留有自动重定向页面。最新一次规整把分类依据统一为「**省在哪一层**」,注意力类内部改用「**可见键集合由谁决定**」这条谱系排序,**编号改为按分类顺序**(注意力与 KV Cache ①–⑨、高效推理与部署 ⑩–⑯、评测基准 ⑰–⑱),并新增「机制对照表」;此后 KITE/SST 作为第 4 篇高效推理工作插入,Prism Attention 作为注意力类的第 9 篇插入 ⑨ 位,Revisiting Pipeline Parallelism 作为第 5 篇高效推理工作插入 ⑭ 位,MiniMax-M4 作为第 6 篇高效推理工作加入,STAR 作为第 6 篇调度方向 / 第 7 篇高效推理工作插入 ⑮ 位,其后各篇编号整体顺延;目录名与既有 URL 均未改动,旧链接照常可访问。
+- 分类调整历史:注意力层的工作(Declarative / Random / Elastic Attention)已从 `efficient-inference/` 移至 `attention-kv-cache/`,旧链接留有自动重定向页面。最新一次规整把分类依据统一为「**省在哪一层**」,注意力类内部改用「**可见键集合由谁决定**」这条谱系排序,**编号改为按分类顺序**(注意力与 KV Cache ①–⑨、高效推理与部署 ⑩–⑯、评测基准 ⑰–⑱),并新增「机制对照表」;此后 KITE/SST 作为第 4 篇高效推理工作插入,Prism Attention 作为注意力类的第 9 篇插入 ⑨ 位,Revisiting Pipeline Parallelism 作为第 5 篇高效推理工作插入 ⑭ 位,MiniMax-M4 作为第 6 篇高效推理工作加入,STAR 作为第 2 篇调度方向 / 第 7 篇高效推理工作插入 ⑮ 位,其后各篇编号整体顺延;目录名与既有 URL 均未改动,旧链接照常可访问。
 - 精读页中的解读文字为编者观点,关键数字均与论文原文核对;图片以 300 DPI 摘自原文,版权归原作者所有,仅供学习研究。
