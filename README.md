@@ -2,11 +2,11 @@
 
 我的论文中文精读页合集。每篇论文一个**图文配合**的单文件 HTML 精读页:全部 Figure / Table 以 **300 DPI 高清 PNG** 内嵌在对应讲解段落中(等比缩放、不裁剪),配中文逐点解读,支持深色模式、点击看原图、KaTeX 公式渲染、打印友好。
 
-论文 <b>17</b> 篇 · 图表 <b>169</b> 图 + <b>118</b> 表 · 3 个分类 · 中 / EN
+论文 <b>18</b> 篇 · 图表 <b>182</b> 图 + <b>122</b> 表 · 3 个分类 · 中 / EN
 
-> 🌐 **Bilingual · 中英双语**:每篇论文均提供**中文精读版 + 英文版**——十篇旗舰论文(Declarative Attention、DeepSeek-V4.1-Flash、CoWindow Attention、HySparse2、KSA V2、Prism Attention、KITE/SST、DoSA、LongHarness Bench、Revisiting Pipeline Parallelism)为**完整英译**(`en.html`),其余七篇为**英文速读版**(完整论证摘要 + 全部图表原文图注 + 英文导读)。门户页右上角一键切换 中/EN,首次访问跟随浏览器语言,切换后偏好会被记住。
+> 🌐 **Bilingual · 中英双语**:每篇论文均提供**中文精读版 + 英文版**——十篇旗舰论文(Declarative Attention、DeepSeek-V4.1-Flash、CoWindow Attention、HySparse2、KSA V2、Prism Attention、KITE/SST、DoSA、LongHarness Bench、Revisiting Pipeline Parallelism)为**完整英译**(`en.html`),其余八篇为**英文速读版**(完整论证摘要 + 全部图表原文图注 + 英文导读)。门户页右上角一键切换 中/EN,首次访问跟随浏览器语言,切换后偏好会被记住。
 >
-> This collection ships a **full Chinese deep-read plus an English edition for every paper** — complete English editions for the ten flagship papers (Declarative Attention, DeepSeek-V4.1-Flash, CoWindow Attention, HySparse2, KSA V2, Prism Attention, KITE/SST, DoSA, LongHarness Bench, Revisiting Pipeline Parallelism), and English quick-read editions (full digest of the argument + every figure with its original caption) for the other seven. Toggle 中/EN from the portal topbar; the site follows your browser language on first visit and remembers your choice.
+> This collection ships a **full Chinese deep-read plus an English edition for every paper** — complete English editions for the ten flagship papers (Declarative Attention, DeepSeek-V4.1-Flash, CoWindow Attention, HySparse2, KSA V2, Prism Attention, KITE/SST, DoSA, LongHarness Bench, Revisiting Pipeline Parallelism), and English quick-read editions (full digest of the argument + every figure with its original caption) for the other eight. Toggle 中/EN from the portal topbar; the site follows your browser language on first visit and remembers your choice.
 
 > 由 [paper-reading-html](https://github.com/qqtang-code/paper-reading-html) skill 制作 · 在线门户:[**qqtang-code.github.io/Paper-Reading-Collection**](https://qqtang-code.github.io/Paper-Reading-Collection/)
 
@@ -48,14 +48,15 @@
 | 12 | **FreeToken** — 边缘原生的 MoE 服务系统(Bandwidth-Adaptive Execution) | [高效推理](efficient-inference/) | MoE · 边缘部署 · 服务系统 · 带宽自适应 | [中](efficient-inference/freetoken/) · [EN 速读](efficient-inference/freetoken/en.html) | 2026-09 | 5 图 1 表 | [arXiv:2608.16157](https://arxiv.org/abs/2608.16157) |
 | 13 | **KITE / SST** — KV-Invariant Transformer Expansion for Efficient Agentic LLM Scaling | [高效推理](efficient-inference/) | 架构扩展 · KV 复用 · Prefill/Decode 成本分离 · MoE · Agentic | [中](efficient-inference/kite/) · [EN 完整版](efficient-inference/kite/en.html) | 2026-09 | 6 图 7 表 | [arXiv:2609.27294](https://arxiv.org/abs/2609.27294) |
 | 14 | **Revisiting Pipeline Parallelism** — LLM 在线服务的动态分块与跨 stage 延迟调度(OSDI 2026) | [高效推理](efficient-inference/) | 流水线并行 · 动态 Chunked Prefill · 延迟预测模型 · Delay Scheduling · 在线服务 | [中](efficient-inference/pp-serving/) · [EN 完整版](efficient-inference/pp-serving/en.html) | 2026-10 | 14 图 1 表 + 1 算法 | [OSDI 2026](https://www.usenix.org/conference/osdi26/presentation/hwang) |
-| 15 | **MiniMax-M4** — Scaling Model Intelligence Under Compute Constraints | [高效推理](efficient-inference/) | MSA2 · Shared-KV MQA · MFlashKV · AFD · Fast MegaEngine · DSpark | [中](efficient-inference/minimax-m4/) · [EN 速读](efficient-inference/minimax-m4/en.html) | 2026-12 | 31 图 3 表 | MiniMax 技术报告 |
-| 16 | **MMLongEmbed** — 长上下文场景下的多模态嵌入模型基准 | [评测基准](benchmarks/) | 多模态 · 嵌入模型 · 长上下文 · Benchmark | [中](benchmarks/mmlongembed/) · [EN 速读](benchmarks/mmlongembed/en.html) | 2026-08 | 6 图 16 表 | [GitHub](https://github.com/AmamiSora1228/MMLongEmbed) |
-| 17 | **LongHarness Bench** — Stress-Testing Language Model Harnesses for Long-Context Reasoning | [评测基准](benchmarks/) | Agent Harness · 长上下文推理 · 准确率–成本权衡 | [中](benchmarks/longharness/) · [EN 完整版](benchmarks/longharness/en.html) | 2026-09 | 4 图 6 表 | [arXiv:2609.38137](https://arxiv.org/abs/2609.38137) |
+| 15 | **STAR** — Decode-Phase Rescheduling for LLM Inference | [高效推理](efficient-inference/) | Decode 重调度 · LLM-native 长度预测 · PD 分离 · KV Cache 迁移 · 负载均衡 | [中](efficient-inference/star/) · [EN 速读](efficient-inference/star/en.html) | v2 2026-05 | 13 图 4 表 + 1 算法 | [arXiv:2510.13668v2](https://arxiv.org/abs/2510.13668v2) · [HPDC 2026](https://doi.org/10.1145/3806645.3807813) |
+| 16 | **MiniMax-M4** — Scaling Model Intelligence Under Compute Constraints | [高效推理](efficient-inference/) | MSA2 · Shared-KV MQA · MFlashKV · AFD · Fast MegaEngine · DSpark | [中](efficient-inference/minimax-m4/) · [EN 速读](efficient-inference/minimax-m4/en.html) | 2026-12 | 31 图 3 表 | MiniMax 技术报告 |
+| 17 | **MMLongEmbed** — 长上下文场景下的多模态嵌入模型基准 | [评测基准](benchmarks/) | 多模态 · 嵌入模型 · 长上下文 · Benchmark | [中](benchmarks/mmlongembed/) · [EN 速读](benchmarks/mmlongembed/en.html) | 2026-08 | 6 图 16 表 | [GitHub](https://github.com/AmamiSora1228/MMLongEmbed) |
+| 18 | **LongHarness Bench** — Stress-Testing Language Model Harnesses for Long-Context Reasoning | [评测基准](benchmarks/) | Agent Harness · 长上下文推理 · 准确率–成本权衡 | [中](benchmarks/longharness/) · [EN 完整版](benchmarks/longharness/en.html) | 2026-09 | 4 图 6 表 | [arXiv:2609.38137](https://arxiv.org/abs/2609.38137) |
 
 
 ## 机制对照表
 
-把「省什么、谁来决定、要不要训练」三件事横向排开,是这个合集里 17 篇论文最直接的分工图:
+把「省什么、谁来决定、要不要训练」三件事横向排开,是这个合集里 18 篇论文最直接的分工图:
 
 | # | 论文 | 省的是什么 | 机制 / 决策者 | 需要训练吗 | 代表数字 |
 |---|------|-----------|--------------|-----------|---------|
@@ -73,11 +74,12 @@
 | 12 | FreeToken | 单机显存与内存带宽瓶颈 | 带宽自适应执行 | 系统实现,非训练方法 | 8GB 笔记本跑 35B;台式机跑 284B;单卡工作站跑 753B GLM-5.2 |
 | 13 | KITE / SST | 训练算力与 prefill 计算(扩容不延长 KV 生产路径) | **扩容只加在不产生 KV 的一侧**:Prefiller 产 KV、Decoder 读 KV(结构约束,不冻结权重) | 需要(源 167.98B + 续训 222.55B token,累计算力对齐基线) | 67B SST prefill 活跃参数 1.12B(47B 基线 1.48B);训练损失 1.5900 最低;75:25 成本代理 −6.7% / −31.6% |
 | 14 | Revisiting Pipeline Parallelism | 跨 stage 空转(pipeline bubble) | **动态 chunk 大小 + 按负载把请求在 microbatch 间迁移**:greedy 用 SLO 余量反馈,ALP 用在线延迟预测定上下界,delay scheduling 把 decode 请求从最重迁到最轻的 stage | 不需要(纯调度;ALP 只做在线 RLS 拟合) | P99 迭代时延 65.34 → 30.94 ms(2.11×);decode-heavy SLO scale 上 goodput +1.4×;SLO 达成率 TP 1.9% / PP_2048 1.6% / PP_static 92.5% / DCP_pred+DS 94.6% |
-| 15 | MiniMax-M4 | 长上下文 KV HBM、Attention kernel 低效与不同 batch regime 的固定 serving 开销 | MSA2 shared-KV MQA + 16-token blocks + 两层 lookahead；MFlashKV SSD 预取、AFD 与 persistent megakernel 按负载分工 | 需要（从头稀疏预训练 + 1M QAT + RL） | 2.74T 总参数 / 66B 激活；128×16=2,048 token；FP8 decode kernel 8.00×（不含 indexer/TopK）；1,589 tps/chip @ 100 tps/user |
-| 16 | MMLongEmbed | —(度量,不优化) | 基准构建:4 任务 / 8 数据集 / 8,460 查询 / 11 模型 | 需要(训练与评测协议) | 现役模型靠表面特征匹配"作弊";细粒度保持随长度衰退 |
-| 17 | LongHarness Bench | —(度量,不优化) | 基准构建:4 任务 × 5 模型 × 5 配置,同时测准确率与成本 | 不需要(评测既有模型–harness 组合) | 最佳仅 68%;同等准确率成本差 12.4×;多推理既不必要也不充分 |
+| 15 | STAR | decode 实例间随生成演化的计算与 KV 显存失衡 | **目标 LLM 隐状态 → 8.4M MLP 连续预测剩余长度 → 未来 token-load 方差最小化 → decode-to-decode 迁移**；迁移成本与目标显存双重过滤 | 目标 LLM 不训练，只训练长度预测器（100K 样本、单 H800 约 1 小时） | 平均 MAE −49.42%；最高 2.63× goodput；P99 TPOT 最多 −75.1%；小集群轨迹 OOM 199.2 s → 0 s |
+| 16 | MiniMax-M4 | 长上下文 KV HBM、Attention kernel 低效与不同 batch regime 的固定 serving 开销 | MSA2 shared-KV MQA + 16-token blocks + 两层 lookahead；MFlashKV SSD 预取、AFD 与 persistent megakernel 按负载分工 | 需要（从头稀疏预训练 + 1M QAT + RL） | 2.74T 总参数 / 66B 激活；128×16=2,048 token；FP8 decode kernel 8.00×（不含 indexer/TopK）；1,589 tps/chip @ 100 tps/user |
+| 17 | MMLongEmbed | —(度量,不优化) | 基准构建:4 任务 / 8 数据集 / 8,460 查询 / 11 模型 | 需要(训练与评测协议) | 现役模型靠表面特征匹配"作弊";细粒度保持随长度衰退 |
+| 18 | LongHarness Bench | —(度量,不优化) | 基准构建:4 任务 × 5 模型 × 5 配置,同时测准确率与成本 | 不需要(评测既有模型–harness 组合) | 最佳仅 68%;同等准确率成本差 12.4×;多推理既不必要也不充分 |
 
-点击论文名直达精读页:**[① CoWindow Attention](https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/cowindow-attention/)** · **[② HySparse2](https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/hysparse2/)** · **[③ PISA](https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/pisa/)** · **[④ Elastic Attention](https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/elastic-attention/)** · **[⑤ Declarative Attention](https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/declarative-attention/Declarative-Attention论文精读_HTML.html)** · **[⑥ Random Attention](https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/random-attention/)** · **[⑦ DoSA](https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/dosa/)** · **[⑧ KSA V2](https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/ksa-v2/)** · **[⑨ Prism Attention](https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/prism-attention/)** · **[⑩ DeepSeek-V4.1-Flash](https://qqtang-code.github.io/Paper-Reading-Collection/efficient-inference/deepseek-v41-flash/)** · **[⑪ ReSET](https://qqtang-code.github.io/Paper-Reading-Collection/efficient-inference/reset/)** · **[⑫ FreeToken](https://qqtang-code.github.io/Paper-Reading-Collection/efficient-inference/freetoken/)** · **[⑬ KITE / SST](https://qqtang-code.github.io/Paper-Reading-Collection/efficient-inference/kite/)** · **[⑭ Revisiting Pipeline Parallelism](https://qqtang-code.github.io/Paper-Reading-Collection/efficient-inference/pp-serving/)** · **[⑮ MiniMax-M4](https://qqtang-code.github.io/Paper-Reading-Collection/efficient-inference/minimax-m4/)** · **[⑯ MMLongEmbed](https://qqtang-code.github.io/Paper-Reading-Collection/benchmarks/mmlongembed/)** · **[⑰ LongHarness Bench](https://qqtang-code.github.io/Paper-Reading-Collection/benchmarks/longharness/)**
+点击论文名直达精读页:**[① CoWindow Attention](https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/cowindow-attention/)** · **[② HySparse2](https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/hysparse2/)** · **[③ PISA](https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/pisa/)** · **[④ Elastic Attention](https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/elastic-attention/)** · **[⑤ Declarative Attention](https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/declarative-attention/Declarative-Attention论文精读_HTML.html)** · **[⑥ Random Attention](https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/random-attention/)** · **[⑦ DoSA](https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/dosa/)** · **[⑧ KSA V2](https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/ksa-v2/)** · **[⑨ Prism Attention](https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/prism-attention/)** · **[⑩ DeepSeek-V4.1-Flash](https://qqtang-code.github.io/Paper-Reading-Collection/efficient-inference/deepseek-v41-flash/)** · **[⑪ ReSET](https://qqtang-code.github.io/Paper-Reading-Collection/efficient-inference/reset/)** · **[⑫ FreeToken](https://qqtang-code.github.io/Paper-Reading-Collection/efficient-inference/freetoken/)** · **[⑬ KITE / SST](https://qqtang-code.github.io/Paper-Reading-Collection/efficient-inference/kite/)** · **[⑭ Revisiting Pipeline Parallelism](https://qqtang-code.github.io/Paper-Reading-Collection/efficient-inference/pp-serving/)** · **[⑮ STAR](https://qqtang-code.github.io/Paper-Reading-Collection/efficient-inference/star/)** · **[⑯ MiniMax-M4](https://qqtang-code.github.io/Paper-Reading-Collection/efficient-inference/minimax-m4/)** · **[⑰ MMLongEmbed](https://qqtang-code.github.io/Paper-Reading-Collection/benchmarks/mmlongembed/)** · **[⑱ LongHarness Bench](https://qqtang-code.github.io/Paper-Reading-Collection/benchmarks/longharness/)**
 
 ## 目录结构
 
@@ -95,13 +97,14 @@ Paper-Reading-Collection/
 │   ├── dosa/                    ← arXiv:2610.13990(12 图)
 │   ├── ksa-v2/                  ← arXiv:2610.18654(13 图 11 表 + 1 自绘)
 │   └── prism-attention/         ← arXiv:2610.22985(14 图 11 表 + 1 算法 + 1 自绘)★ 最新
-├── efficient-inference/         ← 分类二:高效推理与部署(6 篇)
+├── efficient-inference/         ← 分类二:高效推理与部署(7 篇)
 │   ├── deepseek-v41-flash/      ← DeepSeek-V4.1-Flash 技术报告(12 图 5 表)
 │   ├── reset/                   ← arXiv:2606.13233(8 图 16 表)
 │   ├── freetoken/               ← arXiv:2608.16157(5 图 1 表)
 │   ├── kite/                    ← arXiv:2609.27294 KITE/SST(6 图 7 表)
 │   ├── pp-serving/              ← OSDI 2026 Revisiting Pipeline Parallelism(14 图 1 表 + 1 算法)
-│   └── minimax-m4/              ← MiniMax-M4 技术报告(31 图 3 表)★ 最新
+│   ├── star/                    ← HPDC 2026 STAR(13 图 4 表 + 1 算法)★ 最新
+│   └── minimax-m4/              ← MiniMax-M4 技术报告(31 图 3 表)
 └── benchmarks/                  ← 分类三:评测基准(2 篇)
     ├── mmlongembed/             ← 多模态长上下文嵌入基准(6 图 16 表)
     └── longharness/             ← arXiv:2609.38137 LongHarness Bench(4 图 6 表)
@@ -148,7 +151,7 @@ token 级稀疏注意力省下的是「读多少 KV」,但决定读哪些 KV 的
 
 ### ⚡ efficient-inference/ · 高效推理与部署
 
-在模型权重与系统栈上省算力与显存:架构与缓存压缩、低精度量化与内核、服务系统。六篇按「模型 → 权重 → 系统 → 扩容 → 调度 → 全栈协同」排列:
+在模型权重与系统栈上省算力与显存:架构与缓存压缩、低精度量化与内核、服务系统。七篇按「模型 → 权重 → 系统 → 扩容 → 流水线调度 → decode 重调度 → 全栈协同」排列:
 
 **⑩ DeepSeek-V4.1-Flash(2026-09 · DeepSeek 技术报告)**
 552B 多模态 MoE:Causal Encoder-Decoder 让 prefill 只激活 8B(decode 16B);CSA2 跨层 KV 复用 + FP4(MXFP4)量化把全局 KV Cache 压到**每 token 890 字节**(V4-Flash 的 1/4、V1 的 1/437),SWA Bounded Replay 再把持久缓存压到上代的 1/8;配 196B 条件记忆 Engram 与 45T 多模态 token 预训练,性能反超更大的 V4-Flash——DeepSWE v1.1 **74.2**、Terminal-Bench 2.1 **90.6**、Codeforces **3471**。→ [精读页](efficient-inference/deepseek-v41-flash/) · [项目页](https://github.com/qqtang-code/DeepSeek-V4.1-Flash-Project-Page)
@@ -165,17 +168,20 @@ NVFP4 低精度推理在延迟敏感(交互式)场景下的精度救星:**步骤
 **⑭ Revisiting Pipeline Parallelism(2026-10 · Korea University · OSDI 2026)**
 把在单机多卡上被 TP 挤到角落的流水线并行重新拿回来做在线服务:先证明**静态调好 chunk 的 PP 已在 goodput 上反超 TP**(通信量小、PCIe 4.0 上尤其划算),再把在线场景里被放大的 pipeline bubble 拆成三类——**P-P**(两条 2048 / 128 的 prompt 前后脚进入 prefill,一次气泡约 **627 ms**)、**P-D**(prefill 与 decode 落在不同 microbatch)、**D-D**(decode-only 迭代里 microbatch 请求数失衡;线性层是 step function,batch 128→129 就有约 **31%** 的时延跳变)。两条抓手分别对应:**DCP_pred** 用「离线线性层项 + 在线注意力项(RLS 拟合)」的 ALP 延迟模型,按 $TPOT_{SLO}$ 定上界、$TTFT_{SLO}$ 定下界,取最小可行 chunk(Table 1 把 MAPE 从 15.85% 压到 **3.26%**);**delay scheduling** 在 decode-only 迭代里把请求从最重的 microbatch 迁到最轻的,并对齐到 128/256/384 的硬件友好边界。AzureConv 上 TPOT/E2E 分别压 **35% / 31%**,P99 迭代时延 65.34 → **30.94 ms(2.11×)**;decode-heavy 的 SLO scale 上 delay scheduling 单独贡献 goodput **+1.4×**;AzureConv 真实 trace 上 SLO 达成率 TP **1.9%** / PP_2048 **1.6%** / PP_static **92.5%** / DCP_pred+DS **94.6%**。代价:被挂起请求的 P99 TPOT 差 15%,SLO 收到 0.6 以下 DS 就失效。→ [精读页](efficient-inference/pp-serving/) · [原文](https://www.usenix.org/system/files/osdi26-hwang.pdf)
 
-**⑮ MiniMax-M4(2026-12 · MiniMax 技术报告)**
+**⑮ STAR(v2 2026-05 · 南京大学 × 阿里巴巴 · HPDC 2026)**
+长输出推理会让 prefill 后的初次 decode 分配迅速过期:短请求退出,长请求继续累积 KV Cache,最终形成 TPOT 尾延迟与 OOM 热点。STAR 复用目标 LLM 最后一层、最后 token 的隐状态,用 **8.4M 参数 MLP** 持续预测剩余长度,再以当前与未来 token-load 方差引导 decode-to-decode 迁移;候选必须同时通过迁移成本与目标端显存过滤。平均 MAE 降低 **49.42%**,大集群 ShareGPT 0.20 req/s 时 goodput 0.102 → 0.142 → **0.157**,P99 TPOT 39.57 → 31.72 → **26.49 ms**;小集群 2,000 秒轨迹中,有预测 STAR 的方差为 **0.780 ms²**(Oracle 0.741),OOM 从 vLLM 的 **199.2 s** 降至 **0 s**,迁移 65 次而非 Oracle 的 51 次。8–256 总实例结果来自使用 Oracle 剩余长度的模拟,精读页另核对 underload 非对称公式、2048 隐藏维超出所述搜索范围等复现疑点。→ [精读页](efficient-inference/star/) · [EN 速读](efficient-inference/star/en.html) · [原文](https://arxiv.org/abs/2510.13668v2)
+
+**⑯ MiniMax-M4(2026-12 · MiniMax 技术报告)**
 2.74T 总参数、66B 激活、1M context 的原生多模态 MoE。MSA2 以 **128:1 shared-KV MQA** 让一次 KV 读取支撑更多矩阵计算，以 **16-token blocks** 同时实现细粒度检索和 **4 KiB SSD 页对齐**，并用两层 lookahead 提前产生真实块选择；MFlashKV 因而能把完整历史放在 SSD，只在 Attention 前预取选中工作集。推理栈按负载分工：AFD 面向非 supernode 并发 decode，Fast MegaEngine 面向小 batch 低延迟，功耗感知调优处理持续 prefill 的共享降频。相对 MSA，FP8 decode kernel 有效 TFLOP/s 为 **8.00×**（明确不含 indexer/TopK）；Ascend 950DT 上报告 **1,589 tps/chip @ 100 tps/user**。精读页另给出 1M KV 账本与质量消融、SSD 尾延迟和统一 serving 复现的证据边界。→ [精读页](efficient-inference/minimax-m4/) · [EN 速读](efficient-inference/minimax-m4/en.html)
 
 ### 📏 benchmarks/ · 评测基准
 
 度量模型真实能力的研究。
 
-**⑯ MMLongEmbed(2026-08)**
+**⑰ MMLongEmbed(2026-08)**
 首个专门评测**多模态嵌入模型(MEM)长上下文能力**的基准:4 个检索任务、8 个数据集、8,460 个查询、11 个模型。核心发现:现役模型依赖表面特征匹配"作弊",细粒度信息保持随上下文长度显著衰退——"窗口大"不等于"读得懂"。→ [精读页](benchmarks/mmlongembed/) · [原文](https://github.com/AmamiSora1228/MMLongEmbed)
 
-**⑰ LongHarness Bench(2026-09 · arXiv:2609.38137)**
+**⑱ LongHarness Bench(2026-09 · arXiv:2609.38137)**
 第一个把 **harness 本身**当评测对象的基准:**4 个信息密集任务 × 5 模型 × 5 配置**,同时测准确率与成本。最好的配置只到 **68%**;同等准确率成本可差 **12.4 倍**;「多推理」既不必要也不充分(RLM 92% 要 $7.23,mini-swe-agent 100% 只要 $0.583)。→ [精读页](benchmarks/longharness/) · [原文](https://arxiv.org/abs/2609.38137)
 
 ## 如何阅读
@@ -196,5 +202,5 @@ NVFP4 低精度推理在延迟敏感(交互式)场景下的精度救星:**步骤
 ## 说明
 
 - 各精读页此前以独立仓库发布(`ReSET-Project-Page`、`MMLongEmbed-PaperReading-Page`、`FreeToken-Project-Page`、`Declarative-Attention-Project-Page`、`DeepSeek-V4.1-Flash-Project-Page`、`Elastic-Attention-Project-Page`、`CoWindow-Attention-Project-Page`),现已整合至本仓库;旧仓库与其 Pages 链接暂时保留,后续可归档。
-- 分类调整历史:注意力层的工作(Declarative / Random / Elastic Attention)已从 `efficient-inference/` 移至 `attention-kv-cache/`,旧链接留有自动重定向页面。最新一次规整把分类依据统一为「**省在哪一层**」,注意力类内部改用「**可见键集合由谁决定**」这条谱系排序,**编号改为按分类顺序**(注意力与 KV Cache ①–⑨、高效推理与部署 ⑩–⑮、评测基准 ⑯–⑰),并新增「机制对照表」;此后 KITE/SST 作为第 4 篇高效推理工作插入,Prism Attention 作为注意力类的第 9 篇插入 ⑨ 位,Revisiting Pipeline Parallelism 作为第 5 篇高效推理工作插入 ⑭ 位,MiniMax-M4 作为第 6 篇高效推理工作加入 ⑮ 位,其后各篇编号整体顺延;目录名与 URL 均未改动,旧链接照常可访问。
+- 分类调整历史:注意力层的工作(Declarative / Random / Elastic Attention)已从 `efficient-inference/` 移至 `attention-kv-cache/`,旧链接留有自动重定向页面。最新一次规整把分类依据统一为「**省在哪一层**」,注意力类内部改用「**可见键集合由谁决定**」这条谱系排序,**编号改为按分类顺序**(注意力与 KV Cache ①–⑨、高效推理与部署 ⑩–⑯、评测基准 ⑰–⑱),并新增「机制对照表」;此后 KITE/SST 作为第 4 篇高效推理工作插入,Prism Attention 作为注意力类的第 9 篇插入 ⑨ 位,Revisiting Pipeline Parallelism 作为第 5 篇高效推理工作插入 ⑭ 位,MiniMax-M4 作为第 6 篇高效推理工作加入,STAR 作为第 6 篇调度方向 / 第 7 篇高效推理工作插入 ⑮ 位,其后各篇编号整体顺延;目录名与既有 URL 均未改动,旧链接照常可访问。
 - 精读页中的解读文字为编者观点,关键数字均与论文原文核对;图片以 300 DPI 摘自原文,版权归原作者所有,仅供学习研究。
