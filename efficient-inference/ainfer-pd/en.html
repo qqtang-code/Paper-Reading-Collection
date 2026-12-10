@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="An English deep-read of AInfer-PD: segment-aligned collective ordering, phase-owned DeepEP state, and distributed MoE rollout results.">
+<meta name="keywords" content="AInfer-PD, MoE, agentic RL, prefill decode, DeepEP, paper reading">
+<meta property="og:type" content="article">
+<meta property="og:title" content="AInfer-PD Deep Read · Communication-Safe In-Place P/D Multiplexing">
+<meta property="og:description" content="An English deep-read of AInfer-PD: segment-aligned collective ordering, phase-owned DeepEP state, and distributed MoE rollout results.">
+<meta property="og:url" content="https://qqtang-code.github.io/Paper-Reading-Collection/efficient-inference/ainfer-pd/">
+<meta name="theme-color" content="#2f5bd9">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css" integrity="sha384-5TcZemv2l/9On385z///+d7MSYlvIEw9FuZTIdZ14vJLqWphw7e7ZPuOiCHJcFCP" crossorigin="anonymous">
+<title>AInfer-PD Deep Read · Communication-Safe In-Place P/D Multiplexing</title>
+<style>
+  /* ===== 图文配合精读页样式(paper-reading-html skill v2)===== */
+  :root{
+    --bg:#f6f8fb; --card:#ffffff; --ink:#1b2432; --muted:#5c6675;
+    --accent:#2f5bd9; --accent-soft:#e8edfb; --teal:#0d8a6d; --teal-soft:#e3f4ee;
+    --border:#dde3ec; --th-bg:#eef1f7; --code-bg:#f3f5f9;
+    --topbar-bg:rgba(255,255,255,.85); --shadow:0 2px 14px rgba(16,30,60,.10);
+    --hl-yellow:#fff3bf;
+  }
+  html[data-theme="dark"]{
+    --bg:#0f1420; --card:#171e2d; --ink:#e8ecf4; --muted:#9aa6ba;
+    --accent:#6e95f5; --accent-soft:#1d2a47; --teal:#3dd6ae; --teal-soft:#0f2e26;
+    --border:#26314a; --th-bg:#1c2436; --code-bg:#131a29;
+    --topbar-bg:rgba(15,20,32,.88); --shadow:0 2px 14px rgba(0,0,0,.45);
+    --hl-yellow:#4a3a10;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0; padding:0; background:var(--bg); color:var(--ink);
+       font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+       line-height:1.85; font-size:16px; transition:background .25s ease,color .25s ease}
+  .wrap{max-width:1180px; margin:0 auto; padding:0 28px}
+
+  /* 顶部常驻导航 */
+  .topbar{position:sticky; top:0; z-index:60; background:var(--topbar-bg);
+          backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+          border-bottom:1px solid var(--border); transition:background .25s ease}
+  /* 阅读进度条:贴在顶栏底边,纯 CSS transform 驱动 */
+  .topbar .progress{position:absolute; left:0; bottom:-1px; height:2px; width:100%;
+                    background:var(--accent); transform:scaleX(0); transform-origin:0 50%;
+                    opacity:.9; pointer-events:none}
+  @media print{.topbar .progress{display:none!important}}
+  .topbar .inner{max-width:1180px; margin:0 auto; padding:10px 28px; display:flex; align-items:center; gap:14px}
+  .topbar .brand{font-weight:800; font-size:15px; color:var(--ink); text-decoration:none; white-space:nowrap}
+  .topbar .brand span{color:var(--accent)}
+  .topbar .links{display:flex; gap:14px; margin-left:auto; align-items:center}
+  .topbar a.jump{font-size:13px; color:var(--muted); text-decoration:none; white-space:nowrap}
+  .topbar a.jump:hover{color:var(--accent)}
+  .theme-toggle{border:1px solid var(--border); background:var(--card); color:var(--ink);
+                border-radius:8px; padding:4px 10px; font-size:12.5px; cursor:pointer}
+  .theme-toggle:hover{border-color:var(--accent)}
+  /* 窄屏:桌面章节链接隐藏,改用可横向滚动的章节条(不占高度、无需 JS 抽屉) */
+  .topbar .linkbar{display:none}
+  @media (max-width:860px){
+    .topbar a.jump{display:none}
+    .topbar .inner{flex-wrap:wrap; gap:8px 10px; padding:9px 18px 8px}
+    .topbar .links{gap:8px}
+    .topbar .linkbar{display:flex; order:3; width:100%; gap:8px; overflow-x:auto;
+                     scrollbar-width:none; -ms-overflow-style:none; padding:2px 0 3px;
+                     margin:0; -webkit-overflow-scrolling:touch}
+    .topbar .linkbar::-webkit-scrollbar{display:none}
+    .topbar .linkbar a{flex:0 0 auto; font-size:12.5px; color:var(--muted); text-decoration:none;
+                       white-space:nowrap; padding:4px 11px; border:1px solid var(--border);
+                       border-radius:999px; background:var(--card)}
+    .topbar .linkbar a:hover,.topbar .linkbar a:focus-visible{color:var(--accent); border-color:var(--accent)}
+  }
+  @media print{.topbar .linkbar{display:none!important}}
+
+  header.hero{background:linear-gradient(135deg,#1f2c52 0%,#2f5bd9 60%,#3f7de0 100%);
+              color:#fff; padding:60px 0 52px; margin:0}
+  header.hero .kicker{font-size:13px; letter-spacing:.18em; text-transform:uppercase; opacity:.85; font-weight:600}
+  header.hero h1{font-size:33px; line-height:1.35; margin:14px 0 10px; font-weight:800}
+  header.hero .subtitle{font-size:17px; opacity:.92; max-width:900px}
+  header.hero .meta{margin-top:22px; font-size:13.5px; opacity:.9; display:flex; flex-wrap:wrap; gap:8px 22px}
+  header.hero .meta a{color:#cfe0ff; text-decoration:none}
+  .pill{display:inline-block; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.28);
+        padding:2px 12px; border-radius:999px; font-size:12.5px; margin:0 6px 6px 0}
+
+  .toc{background:var(--card); border:1px solid var(--border); border-radius:12px;
+       padding:22px 28px; margin:36px auto; max-width:900px}
+  .toc ol{margin:0; padding-left:22px; columns:2; column-gap:40px}
+  .toc li{margin:4px 0; font-size:14.5px}
+  .toc a{color:var(--accent); text-decoration:none}
+
+  section{margin:56px 0}
+  h2.sec{font-size:26px; font-weight:800; margin:0 0 6px; padding-bottom:10px; border-bottom:3px solid var(--accent); display:inline-block}
+  .sec-no{font-size:13px; color:var(--accent); font-weight:700; letter-spacing:.14em; text-transform:uppercase; margin-bottom:4px}
+  h3{font-size:19px; margin:32px 0 10px; font-weight:700}
+  h4{font-size:16.5px; margin:22px 0 8px; font-weight:700}
+  p{margin:10px 0}
+  .lead{font-size:17px; color:#38404f}
+  html[data-theme="dark"] .lead{color:#c6cedd}
+  strong{font-weight:700}
+  .muted{color:var(--muted)}
+
+  /* 术语缩略词 */
+  abbr[title]{text-decoration:underline dotted; cursor:help; text-decoration-color:var(--accent)}
+
+  .note{background:var(--accent-soft); border-left:4px solid var(--accent);
+        border-radius:0 10px 10px 0; padding:13px 20px; margin:16px 0; font-size:15px}
+  .takeaway{background:var(--teal-soft); border-left:4px solid var(--teal);
+            border-radius:0 10px 10px 0; padding:13px 20px; margin:16px 0; font-size:15px}
+  .kv{display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:14px; margin:18px 0}
+  .kv .item{background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px 18px}
+  .kv .k{font-size:12.5px; color:var(--muted); font-weight:600; letter-spacing:.04em}
+  .kv .v{font-size:16.5px; font-weight:700; margin-top:2px}
+  .kv .v small{font-weight:400; color:var(--muted); font-size:12.5px; display:block}
+
+    /* 公式:KaTeX 渲染(display 用 $$…$$,内联用 $…$;避免 Unicode 组合字符) */
+  .math{background:var(--code-bg); border:1px solid var(--border); border-radius:10px;
+        padding:14px 22px; margin:14px auto; max-width:820px; text-align:center;
+        overflow-x:auto}
+  .math .katex-display{margin:0}
+  .math>.katex{font-size:1.06rem}
+  p .katex, li .katex{font-size:1em}
+
+  /* 图片:等比缩放,绝不裁剪;点击看原图 */
+  figure.fig{margin:20px 0 8px; padding:0}
+  figure.fig img{display:block; margin:0 auto; max-width:100%; height:auto;
+                 border:1px solid var(--border); border-radius:8px; background:#fff; cursor:zoom-in}
+  figure.fig figcaption{margin:0; padding:9px 2px 0; border-top:1px solid var(--border);
+                        font-size:13px; line-height:1.72; color:var(--muted)}
+  figure.fig figcaption b{color:var(--ink); font-weight:600}
+  /* 中文解读是图注主体:给足字号与对比度,英文原句降为次要信息 */
+  figure.fig figcaption .zh{display:block; margin-top:5px; color:#333c4b; font-size:14px}
+  html[data-theme="dark"] figure.fig figcaption .zh{color:#cdd5e3}
+  figure.fig figcaption .pgref{display:block; margin-top:6px; font-size:11.5px; color:var(--muted); opacity:.8}
+  .zoom-hint{font-size:12px; color:var(--muted); text-align:center; margin:4px 0 0; opacity:.85}
+
+  /* lightbox 全图查看 */
+  .lightbox{position:fixed; inset:0; z-index:200; background:rgba(5,10,23,.92);
+            display:none; align-items:center; justify-content:center; flex-direction:column; padding:20px}
+  .lightbox.open{display:flex}
+  .lightbox img{max-width:96vw; max-height:86vh; object-fit:contain; border-radius:6px; background:#fff}
+  .lightbox .lb-cap{color:#dfe6f5; font-size:13.5px; margin-top:14px; max-width:900px; text-align:center}
+  .lightbox .lb-close{position:absolute; top:18px; right:28px; color:#fff; font-size:34px; line-height:1;
+                      cursor:pointer; opacity:.8; background:none; border:none}
+  .lightbox .lb-close:hover{opacity:1}
+
+  table.data{border-collapse:collapse; margin:0 auto; font-size:13.5px; line-height:1.5; background:var(--card)}
+  table.data caption{caption-side:top; text-align:left; font-weight:700; font-size:14px; padding:10px 4px; color:var(--ink)}
+  table.data th{background:var(--th-bg); border:1px solid var(--border); padding:7px 11px; font-weight:700; white-space:nowrap}
+  table.data td{border:1px solid var(--border); padding:6px 11px; text-align:center; white-space:nowrap}
+  table.data td:first-child, table.data th:first-child{text-align:left}
+  table.data.wrap td{white-space:normal; text-align:left; vertical-align:top}
+  table.data.wrap th{white-space:normal}
+  table.data.wrap td:first-child{font-weight:600}
+  table.data tr.hl td{background:#eef3ff; font-weight:700}
+  html[data-theme="dark"] table.data tr.hl td{background:#23304f}
+  table.data tbody tr:nth-child(even):not(.hl) td{background:#fafbfd}
+  html[data-theme="dark"] table.data tbody tr:nth-child(even):not(.hl) td{background:#141b29}
+  .tbl-wrap{overflow-x:auto; margin:14px 0; border-radius:10px}
+  .tbl-wrap .data{border:1px solid var(--border)}
+  .tbl-note{font-size:13.5px; color:var(--muted); margin:8px 0 14px; text-align:center}
+
+  ul.tight{margin:8px 0; padding-left:22px}
+  ul.tight li{margin:5px 0}
+
+  .back-top{position:fixed; right:26px; bottom:30px; z-index:90; width:44px; height:44px; border-radius:50%;
+            background:var(--accent); color:#fff; border:none; font-size:20px; cursor:pointer;
+            box-shadow:var(--shadow); display:none}
+  .back-top.show{display:block}
+  .back-top:hover{filter:brightness(1.1)}
+
+  footer{margin-top:70px; padding:34px 0 50px; border-top:1px solid var(--border);
+         color:var(--muted); font-size:13.5px; text-align:center}
+
+  /* 打印 */
+  @media print{
+    .topbar,.back-top,.theme-toggle,.lightbox{display:none!important}
+    body{background:#fff; color:#000}
+    figure.fig{break-inside:avoid}
+    .tbl-wrap{break-inside:avoid}
+    a{color:#000; text-decoration:none}
+  }
+  @media (max-width:760px){
+    body{font-size:15px}
+    header.hero h1{font-size:25px}
+    .toc ol{columns:1}
+    .math{font-size:14px}
+  }
+
+  .lang-toggle{border:1px solid var(--border); background:var(--card); color:var(--ink);
+               border-radius:8px; padding:4px 10px; font-size:12.5px; cursor:pointer;
+               text-decoration:none; font-weight:700; white-space:nowrap}
+  .lang-toggle:hover{border-color:var(--accent); color:var(--accent)}
+  figure.fig figcaption .ex{display:block; margin-top:5px; color:#333c4b; font-size:14px}
+  html[data-theme="dark"] figure.fig figcaption .ex{color:#cdd5e3}
+</style>
+</head>
+<body>
+<nav class="topbar">
+  <div class="inner">
+    <a class="brand" href="#top">AInfer-PD<span>·Deep Read</span></a>
+    <div class="links">
+      <a class="jump" href="#s1">Overview</a>
+      <a class="jump" href="#s2">Background</a>
+      <a class="jump" href="#s3">Design</a>
+      <a class="jump" href="#s4">Ordering</a>
+      <a class="jump" href="#s5">Isolation</a>
+      <a class="jump" href="#s6">Results</a>
+      <a class="jump" href="#s7">Supplement</a>
+      <a class="jump" href="#s8">Commentary</a>
+      <a class="jump" href="#s9">Glossary</a>
+      <a class="lang-toggle" href="index.html" title="阅读中文版" onclick="try{localStorage.setItem('pr-lang','zh')}catch(e){}">中文</a>
+      <button class="theme-toggle" aria-label="Toggle dark/light mode" title="Toggle dark/light mode">🌓</button>
+    </div>
+    <div class="linkbar" aria-label="Chapter navigation">
+      <a href="#s1">Overview</a><a href="#s2">Background</a><a href="#s3">Design</a><a href="#s4">Ordering</a><a href="#s5">Isolation</a><a href="#s6">Results</a><a href="#s7">Supplement</a><a href="#s8">Commentary</a><a href="#s9">Glossary</a>
+    </div>
+  </div>
+  <div class="progress" id="readProgress" aria-hidden="true"></div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="wrap">
+    <div class="kicker">Paper Reading Notes · arXiv:2609.00993v3</div>
+    <h1>AInfer-PD:Communication-Safe In-Place Prefill–Decode Multiplexing for Distributed MoE Rollouts</h1>
+    <div class="subtitle">A communication-correctness paper disguised as a scheduling paper: make decode advance between segments of a long prefill, keep one model/KV replica, and let normal-P and low-latency-D DeepEP state coexist.</div>
+    <div class="meta">
+      <span>Authors:Guowei Wang, Chaokun Yang, et al. · Ant Group</span>
+      <span>Paper:<a href="https://arxiv.org/abs/2609.00993">arXiv:2609.00993v3</a></span>
+      <span>System:AInfer + DeepEP 1.2.1</span>
+      <span>Setting:agentic RL rollouts · H20-3E / H200</span>
+    </div>
+    <div style="margin-top:18px">
+      <span class="pill">Agentic RL</span><span class="pill">Distributed MoE</span><span class="pill">In-place P/D</span><span class="pill">Collective Ordering</span><span class="pill">DeepEP</span>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+<nav class="toc">
+  <h2>Navigation (exhibits are embedded in the argument)</h2>
+  <ol>
+    <li><a href="#s1">Overview</a> — contribution and headline evidence</li>
+    <li><a href="#s2">Background</a> — rollout pressure and the crossed collective cycle</li>
+    <li><a href="#s3">Design</a> — scheduler, safe boundaries, and turnstile</li>
+    <li><a href="#s4">Ordering</a> — protocol and progress argument</li>
+    <li><a href="#s5">Isolation</a> — phase-owned DeepEP state</li>
+    <li><a href="#s6">Results</a> — RQ1–RQ6</li>
+    <li><a href="#s7">Supplement</a> — protocol diagnostics, spans, live RL</li>
+    <li><a href="#s8">Commentary</a> — strengths, limits, lineage</li>
+    <li><a href="#s9">Glossary</a></li>
+  </ol>
+</nav>
+
+<section id="s1">
+  <div class="sec-no">01 · Overview</div>
+  <h2 class="sec">Overview</h2>
+
+  <p class="lead">In agentic reinforcement learning, one rollout is not one request but a set of dependent multi-turn trajectories: the model decodes an action, waits for a tool or environment, appends the observation, and pre-fills the longer context before continuing generation. Because trajectories differ in tool latency, output length, and termination time, continuation prefills recur while other trajectories are still decoding. AInfer-PD targets the inference runtime inside one rollout worker: let decode advance during a long prefill <em>without</em> separating model instances, weights, or KV state.</p>
+
+  <p>The paper separates two problems that are easy to conflate:</p>
+  <ul class="tight">
+    <li><strong>Safety.</strong> With intersecting collective groups, P and D can enqueue collectives in opposite orders on different ranks and close a global progress cycle. AInfer-PD fixes this with rank-aligned host ordering plus selective device ordering.</li>
+    <li><strong>Waiting.</strong> Being safe by waiting for a whole prefill is still slow. The segment turnstile moves the coordination point from whole-prefill enqueue/completion to communication-safe boundaries.</li>
+  </ul>
+
+  <figure class="fig">
+    <img src="figs/fig1.png" alt="Figure 1 execution choices">
+    <figcaption>
+      <b>Figure 1:</b>P/D execution choices. Instance-level disaggregation separates model instances and transfers KV state. In-place shares model and KV state. AInfer-PD adds cross-rank collective ordering and phase-owned expert-communication state to the in-place design.
+      <span class="ex">The figure contrasts three deployment choices. Disaggregation buys separate capacity and communication domains at the cost of duplicated weights and KV transfer. Ordinary in-place multiplexing shares everything but relies on local scheduling. AInfer-PD keeps the in-place sharing and adds the two missing distributed-system mechanisms: consistent collective ordering and phase-owned communication state.</span>
+          <span class="pgref">Report p.2</span>
+    </figcaption>
+  </figure>
+
+  <p class="zoom-hint">💡 Click any image to view the original 300-DPI version; click again or press Esc to close.</p>
+
+  <div class="note"><b>Reading conventions:</b>All numbers below follow the paper. Anything this page organizes, derives, or converts from the paper's configuration is explicitly marked <b>[organized]</b> or <b>[estimated]</b>. Notation follows the paper: \(P\)/\(D\) are prefill/decode; \(g\) is world size; \(d\) and \(e\) are ADP and EP widths; \(K\) is the segment span.</div>
+
+  <div class="kv">
+    <div class="item"><div class="k">Single-node vs same engine</div><div class="v">7.1–22.5%<small>fixed-workload rollout completion reduction (H1–H4)</small></div></div>
+    <div class="item"><div class="k">Single-node vs SGLang</div><div class="v">24.8–32.9%<small>same four prefill-heavy profiles</small></div></div>
+    <div class="item"><div class="k">Two-node</div><div class="v">18.0–35.3% / 18.3–31.8%<small>vs AInfer / SGLang</small></div></div>
+    <div class="item"><div class="k">Same-engine ablation</div><div class="v">8.6% / 19.8%<small>fine-grained vs whole-epoch enqueue, with/without trace wait</small></div></div>
+    <div class="item"><div class="k">Mean D wait</div><div class="v">127.3 → 17.5 ms<small>Global-Enqueue → Fine-grained, trace-wait case</small></div></div>
+    <div class="item"><div class="k">Live RL</div><div class="v">17.14 → 14.12 h<small>steps 0–31; operational, not paired evidence</small></div></div>
+  </div>
+
+  <p>The headline replay uses anonymized internal RL traces. The live-RL result comes from two independent runs whose trajectories may diverge after each step, so the paper itself labels it operational rather than paired evidence.</p>
+
+  <div class="takeaway"><b>Core claim:</b>AInfer-PD contributes a segment turnstile that orders conflicting P/D collectives at safe communication boundaries, plus phase ownership of mutable DeepEP protocol/transport state, allowing normal-P and low-latency-D paths to run concurrently in one process-level runtime while model weights, KV storage, and GPUs remain shared.</div>
+</section>
+
+<section id="s2">
+  <div class="sec-no">02 · Background</div>
+  <h2 class="sec">Background and Motivation</h2>
+
+  <p>The systems objective is to finish a fixed collection of dependent trajectories quickly. Delaying decode postpones the environment interaction that releases the next turn; delaying a returned prefill postpones that turn's decode. Instance-level P/D disaggregation provides separate pools but duplicates weights and transfers KV; in-place multiplexing shares devices, weights, and KV state, leaving the communication problem this paper solves.</p>
+
+  <p>Large MoE inference combines attention data parallelism (ADP), optional tensor parallelism inside each attention replica (ATP), and expert communication across a wider group. For world size \(g\), the paper derives:</p>
+
+  <div class="math">$$\mathrm{ATP}=\frac{g}{d},\qquad \mathrm{ETP}=\frac{g}{e}$$</div>
+
+  <p>ETP is one unless stated otherwise, so a deployment is abbreviated by EP/ADP; EP8/ADP2 on eight GPUs therefore means ATP4 [organized]. Crucially, ADP does not require identical collective paths for P and D. Variable-length P commonly uses an eager model-wide TP AllReduce, while padded D replays a DP-attention ReduceScatter/AllGather. Both SGLang and AInfer use this mapping.</p>
+
+  <figure class="fig">
+    <img src="figs/fig2.png" alt="Figure 2 crossed collective-order failure">
+    <figcaption>
+      <b>Figure 2:</b>A crossed collective-order failure in an ATP2/ADP2 path. (a) Opposite orders of P full-group AllReduce and D DP-attention AllGather form a device progress cycle. (b) AInfer-PD orders the conflicting pair D-before-P on every rank; other P computation and nonintersecting communication remain asynchronous.
+      <span class="ex">In the failure case, ranks 0–1 enqueue D's AllGather first while ranks 2–3 enqueue P's AllReduce first; each collective waits for ranks occupied by the other, closing the cycle. AInfer-PD fixes the order of the conflicting pair only, leaving other P work asynchronous rather than serializing the whole phase.</span>
+          <span class="pgref">Report p.2</span>
+    </figcaption>
+  </figure>
+
+  <p>Appendix Table S2 shows that separate communicators alone still stall in the crossed topology; single-axis topologies complete, and reducing kernel residency below the stall threshold also avoids it. Selective ordering completes three out of three full replays. The problem is not the existence of communicators but the order in which conflicting kernels become resident across ranks.</p>
+
+  <div class="takeaway"><b>Background takeaway:</b>The paper targets a specific, real collective pair — P full-TP AllReduce versus D DP-attention RS/AG — rather than claiming a general GPU deadlock framework.</div>
+</section>
+
+<section id="s3">
+  <div class="sec-no">03 · Design</div>
+  <h2 class="sec">Design Overview</h2>
+
+  <figure class="fig">
+    <img src="figs/fig3.png" alt="Figure 3 AInfer-PD execution and communication paths">
+    <figcaption>
+      <b>Figure 3:</b>AInfer-PD execution and communication paths. The rank-shared scheduler and segment turnstile interleave D iterations with segments of one P execution. (a) Selective ordering places the conflicting P full-TP collective after D’s DP-attention collectives. (b) D and P independently own low-latency and normal-path DeepEP state. Both phases share model weights, KV cache, and GPUs; DeepEP retains one process-level runtime.
+      <span class="ex">Read the figure in three layers: at the top, a rank-shared scheduler admits ready D first and gives the remaining batch/KV capacity to P, while one P execution is split into segments. At the lower left, only the conflicting P collective is routed after D. At the lower right, DeepEP state is phase-owned while the process-level runtime, model weights, KV cache, and GPU pool remain shared.</span>
+          <span class="pgref">Report p.3</span>
+    </figcaption>
+  </figure>
+
+  <p>Each P execution is an epoch divided by safe boundaries: places where P can pause further communication submission while already-enqueued GPU work continues. Exactly one backend publishes the boundaries — the non-DeepEP path at registered layer boundaries, or DeepEP after notification in split-phase normal dispatch.</p>
+
+  <p>The controller state is compact: epoch \(e\), monotonically increasing boundary identifiers \(i\), largest reached boundary \(r\), permitted endpoint \(p\), and positive span \(K\). Initially \(p=0\), so ready D is enqueued before P enters CUDA; if D is already enqueued, P starts with \(p=K\). After each D enqueue round, active ranks set \(p\gets p+K\), releasing the next P segment. Idle ranks issue matched no-work calls, and ranks whose P epoch has completed continue through the matched control phases.</p>
+
+  <p>The protocol's CPU control phases deliberately enqueue no GPU collective and wait for neither CUDA events nor collective completion. This is what distinguishes fine-grained coordination from a whole-prefill fence: already-submitted P work continues while ranks align around the next D iteration.</p>
+
+  <div class="takeaway"><b>Design takeaway:</b>Without the ordering and ownership layers, this would be an ordinary in-place P/D scheduler. The paper's increment is precisely those two distributed consistency mechanisms.</div>
+</section>
+
+<section id="s4">
+  <div class="sec-no">04 · Ordering</div>
+  <h2 class="sec">Ordering Phase-Specific Collectives</h2>
+
+  <figure class="fig">
+    <img src="figs/fig4.png" alt="Figure 4 rank-aligned segment turnstile">
+    <figcaption>
+      <b>Figure 4:</b>Rank-aligned segment turnstile. \(b_i\) and \(b_{i+1}\) are policy-selected endpoints and may span multiple backend boundaries. D waits for \(b_i\), aligns ranks before and after enqueue, then grants the next P segment. DeepEP data submission requires both receive counts and the permit; the next D round waits for \(b_{i+1}\).
+      <span class="ex">The pre-D CPU rendezvous guarantees that every rank has reached the permitted endpoint or finished its P epoch; the post-D rendezvous guarantees that every rank has enqueued D before any rank releases the next P segment. DeepEP data submission additionally waits for receive counts, separating protocol permission from data-movement readiness.</span>
+          <span class="pgref">Report p.4</span>
+    </figcaption>
+  </figure>
+
+  <p>For an interior turnstile step \(j\), let \(G_{e,j}^r\) be rank \(r\)'s D graph launch and let \(R_{e,j}^{r,-}\), \(R_{e,j}^{r,+}\) be the routed P calls immediately before the endpoint wait and after the next permit. On every participating rank, the protocol establishes:</p>
+
+  <div class="math">$$R_{e,j}^{r,-}\prec_r G_{e,j}^r\prec_r R_{e,j}^{r,+}$$</div>
+
+  <p>\(\prec_r\) denotes enqueue order on the shared stream, hence execution order under CUDA stream FIFO. The initial endpoint has no preceding P call and a completed epoch has no following P call, so only the applicable half-order is required.</p>
+
+  <p>Why the cycle disappears: Figure 2's cycle requires opposite cross-rank orders. The turnstile aligns enqueue phases across ranks, and stream FIFO enforces the resulting order locally, so the cycle cannot close. The argument assumes healthy ranks and transport, matched participation, and fair CUDA/NCCL progress; epoch validation detects protocol violations rather than general system faults.</p>
+
+  <p>Host agreement alone does not order independent streams. At each crossed-path boundary, AInfer-PD places the registered P full-TP AllReduce on D's graph-launch stream. Stream FIFO orders D before the following P collective locally, and the turnstile aligns that order across ranks. Other P computation and nonintersecting communication remain on background streams.</p>
+
+  <div class="takeaway"><b>Ordering takeaway:</b>The conflicting collective pair itself has zero overlap, but the rest of P's work remains concurrent. This is selective serialization, not phase-level serialization.</div>
+</section>
+
+<section id="s5">
+  <div class="sec-no">05 · Isolation</div>
+  <h2 class="sec">DeepEP State Isolation and Integration</h2>
+
+  <p>DeepEP's normal and low-latency paths were designed as alternative modes, not concurrent tenants: they share mutable protocol and transport state. Enabling both paths concurrently requires defining what each phase owns. Table 1 is the ownership contract:</p>
+
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/table1.png" alt="Table 1 DeepEP ownership">
+    <figcaption>
+      <b>Table 1:</b>Ownership in the concurrent DeepEP runtime.
+      <span class="ex">Shared objects include NVSHMEM initialization, rank topology, physical links, model weights, and KV storage. P owns the normal buffer, counters, workspace, stream, events, and QP range; D owns the low-latency buffer, counters, workspace, stream, events, double-buffer index, and QP range. The runtime remains one process; only mutable state is partitioned.</span>
+          <span class="pgref">Report p.5</span>
+    </figcaption>
+  </figure></div>
+
+  <p>Phase identity is carried from scheduling into attention and expert communication; it is not inferred from a host thread or CUDA stream. D retains stable CUDA Graph addresses, while P uses separate eager inputs and cannot reset D metadata, so the same D graph can be replayed whether P is active or idle.</p>
+
+  <p>Both phase-owned buffers use one global-rank NVSHMEM space but register disjoint per-peer QP intervals. Construction validates peer mappings before communication, and buffer-local synchronization avoids cross-phase fences. AInfer-PD also splits normal DeepEP dispatch after notification, when peers know the dispatch shape but before P submits data movement; P obtains receive counts in the background and submits data only when both counts and turnstile permission are available. At most one dispatch is pending per P buffer, and cancellation cannot reuse partially advanced state.</p>
+
+  <p>Resource footprint in EP8: 140.2 MiB per rank for normal-path NVLink payload and 325.0 MiB for low-latency RDMA payload, 465.2 MiB in both single- and dual-phase configurations. Concurrency adds P metadata and a 12-index interval in each 128-index per-peer QP namespace. DeepEP's normal prefill path uses 12 of 132 SMs; NIC bandwidth and residual SM capacity remain shared.</p>
+
+  <div class="takeaway"><b>Isolation takeaway:</b>The concurrency mechanism is not duplication. It partitions mutable protocol/transport state within one runtime and derives a safe prefill boundary from DeepEP's own notification/data-movement split.</div>
+</section>
+
+<section id="s6">
+  <div class="sec-no">06 · Results</div>
+  <h2 class="sec">Evaluation</h2>
+
+  <p>The main campaign uses eight H20-3E GPUs with PyTorch 2.8, CUDA 13.0, NCCL 2.27.7, DeepEP 1.2.1, and SGLang 0.5.15. BF16/FP8 checkpoints have 42 layers, hidden size 2,560, 512 routed experts, and top-8 routing. Each main performance run completes 1,265 requests from 128 conversations, consuming 6,574,104 input and producing 220,862 output tokens. Headline cells use five repetitions; other single-node cells use three, reported as medians with IQRs.</p>
+
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/table2.png" alt="Table 2 evaluation profiles">
+    <figcaption>
+      <b>Table 2:</b>Evaluation profiles. H1–H4 use BF16 and the non-DeepEP MoE backend; crossed cells span BF16/FP8 and MTP off/on. ATP and ETP are derived from world size as \(g/d\) and \(g/e\).
+      <span class="ex">H1/H2 are 1×4, EP1/ADP2, ATP2/ETP4 with MTP off/on, exercising the crossed ordering path. H3/H4 are 1×8, EP8/ADP8, ATP1/ETP1, requiring neither selective routing nor DeepEP isolation, so they measure the underlying in-place scheduling benefit. The crossed profile is EP8/ADP2 with DeepEP; the two-node profile is EP16/ADP8.</span>
+          <span class="pgref">Report p.6</span>
+    </figcaption>
+  </figure></div>
+
+  <p>Baselines: AInfer with strict prefill priority and P/D multiplexing disabled is the same-engine baseline; SGLang is the matched whole-stack baseline using the same requests, token budgets, caching, overlap scheduling, and MTP setting. The same-engine ablation keeps phase-owned DeepEP state fixed and varies only the coordination policy.</p>
+
+  <figure class="fig">
+    <img src="figs/fig5.png" alt="Figure 5 trace distributions">
+    <figcaption>
+      <b>Figure 5:</b>Distributions in the anonymized internal reinforcement-learning rollout trace. Panels show empirical CCDFs of (a) newly appended prompt tokens, (b) generated tokens, (c) retained context length, and (d) trace-derived completion-relative client wait. Annotations give sample count and p50/p90/p99. Both axes are logarithmic.
+      <span class="ex">The trace is long-tailed in every panel: prompt increments 292/2,008/3,062 tokens at p50/p90/p99; decode outputs 88/391/1,057; retained context 4,716/8,828/12,507; client wait (n=1,137) 3.10 s median and 15.30 s p99. The headline configuration releases continuations immediately, while RQ5 scales the wait vector separately.</span>
+          <span class="pgref">Report p.7</span>
+    </figcaption>
+  </figure>
+
+  <figure class="fig">
+    <img src="figs/fig6.png" alt="Figure 6 end-to-end comparison">
+    <figcaption>
+      <b>Figure 6:</b>Fixed-workload end-to-end comparison using the profiles in Table 2. Panels report (a) replay makespan, (b) completed requests/s, and (c) p99 TTFT. Bars are medians; error bars are IQRs. Since every run completes 1,265 requests, panels a and b are reciprocal views.
+      <span class="ex">Across H1–H4, AInfer-PD reduces end-to-end time by 7.1%, 8.7%, 21.5%, and 22.5% versus AInfer, and by 24.8–32.9% versus SGLang. P99 request completion falls by 21.3–37.9% and 39.3–44.0%; trajectory completion by 8.2–22.7% and 27.0–33.4%. P99 TTFT stays within −6.3% to +1.2% of AInfer in these single-node profiles.</span>
+          <span class="pgref">Report p.7</span>
+    </figcaption>
+  </figure>
+
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/table3.png" alt="Table 3 coordination policy comparison">
+    <figcaption>
+      <b>Table 3:</b>Matched crossed-topology safe-PD coordination policies (BF16, DeepEP, MTP off). Makespan and TTFT are median (IQR), \(n=3\); mean D wait is the median across runs of the per-iteration mean.
+      <span class="ex">With trace wait, Global-Complete/Global-Enqueue/Fine-grained give mean D waits of 138.5/127.3/17.5 ms and makespans of 179.79/181.39/165.83 s. Without wait, they give 122.6/114.1/18.0 ms and 181.12/168.88/135.49 s. Fine-grained improves makespan by 8.6% and 19.8% over Global-Enqueue, but the no-wait p99 TTFT rises from 6.88 to 7.34 s — a real completion-versus-latency trade-off.</span>
+          <span class="pgref">Report p.7</span>
+    </figcaption>
+  </figure></div>
+
+  <p>This ablation is the paper's cleanest evidence: Global-Enqueue already removes the whole-P GPU completion fence, yet D still waits 127.3/114.1 ms for whole-epoch host submission. Fine-grained coordination shrinks that waiting to 17.5/18.0 ms by moving the coordination point to required boundaries.</p>
+
+  <figure class="fig">
+    <img src="figs/fig7.png" alt="Figure 7 backend interaction">
+    <figcaption>
+      <b>Figure 7:</b>Backend interaction across precision and MTP settings in EP8/ADP2. Base and PD denote AInfer and AInfer-PD; Ord. denotes the non-DeepEP backend. Bars are medians; error bars are IQRs.
+      <span class="ex">In EP8/ADP2, AInfer-PD improves request rate over AInfer by 11.7–16.1% with the non-DeepEP backend and 21.8–31.9% with DeepEP. Enabling DeepEP changes request rate by −11.3 to +17.8% for AInfer and −1.7 to +30.8% for AInfer-PD, so backend value depends on the scheduling mode.</span>
+          <span class="pgref">Report p.8</span>
+    </figcaption>
+  </figure>
+
+  <p>With phase-owned state, DeepEP plus FP8 reaches 9.18–14.74 requests/s in EP8/ADP8, 26.6–50.4% above AInfer and 36.0–62.8% above SGLang; the crossed EP8/ADP2 configuration reaches 9.47–15.74 requests/s across precision and MTP settings.</p>
+
+  <figure class="fig">
+    <img src="figs/fig8.png" alt="Figure 8 client-wait sensitivity">
+    <figcaption>
+      <b>Figure 8:</b>Sensitivity to completion-relative client wait. P1–P4 scale the trace waits by 0, 0.01, 0.03, and 0.10; the shaded point uses the unmodified trace waits. Panels show (a) completed requests/s and (b) p99 TTFT. Points are medians; error bars are IQRs.
+      <span class="ex">Across P1–P4, AInfer and SGLang reach 6.75–7.23 and 6.75–7.65 requests/s, while AInfer-PD reaches 8.82–9.09 — gains of 22.0–34.6% and 15.2–34.7%. P99 TTFT is 6.10–6.42 s, at most 4.9%/5.9% higher. With the original wait vector, the 166.93 s median makespan is 5.5% below AInfer and 11.1% below SGLang, with TTFT up 4.9%/5.5%.</span>
+          <span class="pgref">Report p.8</span>
+    </figcaption>
+  </figure>
+
+  <p>A decode-only control is also reported: enabling the P/D path with the same kernels lowers request rate by 6.7% when no concurrent P work exists, motivating activation only when concurrent P is present.</p>
+
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/table4.png" alt="Table 4 two-node validation">
+    <figcaption>
+      <b>Table 4:</b>Two-node, 16-H20-3E validation (BF16, FA3, MTP off, EP16/ADP8 (ATP2, ETP1), DeepEP, 32K-token P budget). Each cell is a three-run mean; rows increase workload depth at matched within-row work. SG denotes SGLang.
+      <span class="ex">Across 10/25/50/100-round workloads, AInfer-PD cuts end-to-end time by 18.0–35.3% versus AInfer and 18.3–31.8% versus SGLang. However, p99 TTFT rises 13.2–37.9% versus AInfer, exposing the completion-oriented admission policy's latency cost in the two-node setting.</span>
+          <span class="pgref">Report p.10</span>
+    </figcaption>
+  </figure></div>
+
+  <p>Two independent live-RL runs compare AInfer-PD with SGLang. Summed rollout time over steps 0–31 falls from 17.14 to 14.12 hours (17.6%). Because generated trajectories may diverge, this is operational rather than paired evidence.</p>
+
+  <div class="takeaway"><b>Results takeaway:</b>The evidence chain runs from trace shape, to single-node makespan, to a same-engine policy ablation, then to DeepEP coexistence, pressure sensitivity, two-node scaling, and operational live RL. The strongest causal evidence is Table 3; the broadest deployment evidence is Table 4 and Figure S2.</div>
+</section>
+
+<section id="s7">
+  <div class="sec-no">07 · Supplement</div>
+  <h2 class="sec">Appendix Results</h2>
+
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/tableS2.png" alt="Table S2 crossed-order controls">
+    <figcaption>
+      <b>Table S2:</b>Crossed-order controls and protocol validation. The first four controls use ATP2/ADP2 except for the single-axis cases.
+      <span class="ex">Separate communicators repeatedly stall; single-axis topologies complete; a residency cap of 23 CTAs/SM completes while 24 stalls; selective ordering completes 3/3 full replays; rank-skew stress completes 2,560/2,560 cycles; the delayed-P control shows D enqueue acknowledgement preceding P completion in 20/64 cycles.</span>
+          <span class="pgref">Report p.11</span>
+    </figcaption>
+  </figure></div>
+
+  <p>In a 40-step repaired-path window, each observed rank contains 468 eager P full-TP NCCL kernels and 57 D graph replays. The registered NCCL pair has 0 ms overlap, while P computation overlaps D for 31.2/31.6 ms on ranks 0/1 (6.3/6.5%). Concurrent P/D GPU work is 90.4/87.6% under Global-Enqueue and 95.0/94.8% under Fine-grained, but these figures describe concurrent GPU work, not overlap of the ordered pair.</p>
+
+  <figure class="fig">
+    <img src="figs/figS1.png" alt="Figure S1 segment policy comparison">
+    <figcaption>
+      <b>Figure S1:</b>Fixed segment spans versus the runtime selector (auto). Request rate is normalized to auto within each precision.
+      <span class="ex">All six selector runs choose span 2: best for BF16 and within 0.8% of the best FP8 choice, while a poor fixed choice loses 6.1%. From span 1 to 4, aggregate prefill wait-for-permit time falls 31–34%, but decode boundary wait and prefill enqueue time rise 3.9–4.2× and 3.6–3.7×.</span>
+          <span class="pgref">Report p.11</span>
+    </figcaption>
+  </figure>
+
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/tableS1.png" alt="Table S1 client-wait profiles">
+    <figcaption>
+      <b>Table S1:</b>Configured completion-relative client-wait profiles derived from the internal RL trace.
+      <span class="ex">P1 (P-heavy) is 0/0/0 ms; P2 (short idle) 31/39/153; P3 (mid idle) 93/117/459; P4 (P-light) 310/388/1,530; the unmodified trace is 3,104/3,884/15,296. Each system receives the same configured value for all 1,137 dependent continuations.</span>
+          <span class="pgref">Report p.11</span>
+    </figcaption>
+  </figure></div>
+
+  <figure class="fig">
+    <img src="figs/figS2.png" alt="Figure S2 live-RL rollout time">
+    <figcaption>
+      <b>Figure S2:</b>Rollout wall-clock time for 32 aligned RL steps in two independent runs. AInfer-PD is lower at every step and by 17.6% in aggregate.
+      <span class="ex">The plot reports rollout wall-clock minutes over training steps 0–31. AInfer-PD is lower at every step and 17.6% lower in aggregate, though trajectories may diverge, so the evidence is operational rather than paired.</span>
+          <span class="pgref">Report p.12</span>
+    </figcaption>
+  </figure>
+
+  <div class="note"><b>How to read the appendix:</b>Table S2 provides the most direct causal evidence that the cycle is structural; Figure S1 parameterizes the span trade-off; Table S1 documents how the pressure profiles were constructed; Figure S2 is the closest evidence to production.</div>
+</section>
+
+<section id="s8">
+  <div class="sec-no">08 · Commentary</div>
+  <h2 class="sec">Commentary</h2>
+
+  <h3>Strengths</h3>
+  <ul class="tight">
+    <li><strong>The ablation separates safety from waiting.</strong>Global-Enqueue is often treated as the asynchronous endpoint, but the paper shows it still imposes whole-epoch host submission waiting; fine-grained coordination removes that residual.</li>
+    <li><strong>Ownership is explicit.</strong>Table 1 enumerates shared, P-owned, and D-owned state instead of treating concurrency as a black box.</li>
+    <li><strong>Negative results are disclosed.</strong>Decode-only request rate drops 6.7%; two-node p99 TTFT rises 13.2–37.9%; live RL is labeled operational rather than paired.</li>
+  </ul>
+
+  <h3>Limits</h3>
+  <ul class="tight">
+    <li>The ordering result covers the registered ADP/ATP collective pair, not arbitrary new pairs; extending it requires identifying participants, safe boundaries, device-order edges, and no-work behavior.</li>
+    <li>The protocol assumes healthy ranks and transport, matched participation, and fair CUDA/NCCL progress; it detects violations rather than handling general system faults.</li>
+    <li>The conflicting collectives themselves do not overlap. Only other P work remains concurrent (6.3–6.5% overlap in the diagnostic window).</li>
+    <li>Evaluation covers one- and two-node H20-3E deployments, BF16/FP8, both MoE backends, and MTP on/off; broader scales and hardware remain open.</li>
+  </ul>
+
+  <h3>Lineage of techniques</h3>
+  <p>The table below follows the paper's own inline citations; this page did not audit each bibliography entry.</p>
+
+  <div class="tbl-wrap">
+  <table class="data wrap">
+    <caption>Lineage of techniques (organized from the paper's inline citations)</caption>
+    <thead><tr><th>Component</th><th>Upstream work cited by the paper</th><th>AInfer-PD's change</th></tr></thead>
+    <tbody>
+      <tr><td>Chunked prefill / P-D interference</td><td>Sarathi-Serve (Agrawal et al., 2024), POD-Attention (Kamath et al., 2025), Layered Prefill (Lee et al., 2026)</td><td>Extends granularity from chunks to communication-safe boundaries with rank alignment</td></tr>
+      <tr><td>In-place P/D multiplexing</td><td>WindServe (Feng et al., 2025), semi-PD (Hong et al., 2025), Nexus (Shi et al., 2025), DuetServe (Gao et al., 2026)</td><td>Adds rank-consistent ordering for intersecting distributed MoE collectives</td></tr>
+      <tr><td>Expert communication</td><td>DeepEP (DeepSeek-AI, 2025)</td><td>Turns alternative normal/low-latency modes into concurrent phase-owned tenants</td></tr>
+      <tr><td>NCCL communicator ordering</td><td>NVIDIA NCCL User Guide (2026)</td><td>Turns the ordering requirement into an executable segment turnstile</td></tr>
+      <tr><td>GPU collective deadlock prevention</td><td>DFCCL (Pan et al., 2025)</td><td>Narrower scope: only the identified P/D conflict pair</td></tr>
+      <tr><td>Whole-stack baseline</td><td>SGLang (Zheng et al., 2024)</td><td>Matched requests, budgets, caching, overlap scheduling, and MTP</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Not disclosed, worth testing next</h3>
+  <ul class="tight">
+    <li><b>Reproducibility:</b>no AInfer-PD code repository or public configuration is disclosed; DeepEP appears only as the upstream artifact in the references;</li>
+    <li><b>Additional collective pairs:</b>other intersecting groups and device-order edges remain untested;</li>
+    <li><b>TTFT-constrained tuning:</b>joint P-budget and segment-policy search under a fixed TTFT SLO, with goodput/Pareto reporting;</li>
+    <li><b>Communication resource budgets:</b>sensitivity to SM/QP budgets beyond the reported 12/132 SM and 12-index QP configuration;</li>
+    <li><b>Live-RL statistics:</b>more seeds and confidence intervals for the operational comparison.</li>
+  </ul>
+
+  <div class="takeaway"><b>Overall:</b>AInfer-PD is a narrow but deep systems contribution with unusually clean ablations. It advances safe in-place P/D multiplexing from whole-prefill granularity to communication-boundary granularity in distributed MoE rollouts. Quote it with Table 3's waiting decomposition and the two-node TTFT trade-off, not with the headline alone.</div>
+</section>
+
+<section id="s9">
+  <div class="sec-no">Glossary</div>
+  <h2 class="sec">Glossary</h2>
+  <p class="muted">Hover abbreviated terms in the text for a quick definition.</p>
+  <div class="tbl-wrap">
+  <table class="data wrap">
+    <caption>Reading glossary</caption>
+    <thead><tr><th>Abbreviation</th><th>Full name</th><th>One-line explanation</th></tr></thead>
+    <tbody>
+      <tr><td>P / D</td><td>Prefill / Decode</td><td>Processing new context versus generating tokens one step at a time</td></tr>
+      <tr><td>ADP</td><td>Attention Data Parallelism</td><td>Replicas own disjoint sequences and KV; D's DP-attention collectives follow this grouping</td></tr>
+      <tr><td>ATP</td><td>Attention Tensor Parallelism</td><td>Tensor-parallel width inside each attention replica; P's full-TP AllReduce uses it</td></tr>
+      <tr><td>EP / ETP</td><td>Expert Parallelism / Expert Tensor Parallelism</td><td>Expert communication group / expert-side TP; ETP defaults to one</td></tr>
+      <tr><td><abbr title="Multi-Token Prediction">MTP</abbr></td><td>Multi-Token Prediction</td><td>Drafts and verifies multiple tokens in one decode iteration</td></tr>
+      <tr><td><abbr title="Rank-Aligned Segment Turnstile">RST</abbr></td><td>Rank-Aligned Segment Turnstile</td><td>The core protocol aligning D/P enqueue order at safe boundaries</td></tr>
+      <tr><td><abbr title="Queue Pair">QP</abbr></td><td>Queue Pair</td><td>RDMA communication endpoint; P and D own disjoint intervals</td></tr>
+      <tr><td><abbr title="Compute Unified Device Architecture">CUDA</abbr></td><td>Compute Unified Device Architecture</td><td>NVIDIA GPU execution model; stream FIFO supplies device ordering</td></tr>
+      <tr><td><abbr title="NVIDIA Collective Communications Library">NCCL</abbr></td><td>NVIDIA Collective Communications Library</td><td>GPU collective library requiring consistent cross-rank launch order</td></tr>
+      <tr><td>DeepEP</td><td>DeepSeek expert-parallel communication library</td><td>Provides normal and low-latency expert communication paths</td></tr>
+      <tr><td><abbr title="NVIDIA Collective Communication Service">NVSHMEM</abbr></td><td>NVIDIA SHMEM</td><td>Symmetric-heap communication layer used by both phase-owned buffers</td></tr>
+      <tr><td>CCDF</td><td>Complementary CDF</td><td>\(P(X\ge x)\) plotted on logarithmic axes in Figure 5</td></tr>
+      <tr><td><abbr title="Time To First Token">TTFT</abbr></td><td>Time To First Token</td><td>First-token latency; the admission trade-off metric</td></tr>
+      <tr><td><abbr title="Interquartile Range">IQR</abbr></td><td>Interquartile Range</td><td>Spread shown by the paper's error bars</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+</div><!-- /wrap -->
+
+<button class="back-top" id="backTop" aria-label="Back to top" title="Back to top">↑</button>
+
+<div class="lightbox" id="lightbox" role="dialog" aria-label="Image preview">
+  <button class="lb-close" id="lbClose" aria-label="Close">×</button>
+  <img id="lbImg" src="" alt="">
+  <div class="lb-cap" id="lbCap"></div>
+</div>
+
+<footer>
+  <div class="wrap">
+    An English deep-read of arXiv:2609.00993v3, <em>AInfer-PD:Communication-Safe In-Place Prefill–Decode Multiplexing for Distributed MoE Rollouts</em>. Images are extracted at 300 DPI from the original paper and scaled proportionally; commentary is editorial, while key numbers were checked against the paper.<br>
+    Paper:<a href="https://arxiv.org/abs/2609.00993">arXiv:2609.00993</a> · Collection:<a href="../../index.html">Paper Reading Collection</a><br>
+    <span style="opacity:.75">Dark mode · ZH/EN switch · image lightbox · reading progress · print friendly</span>
+  </div>
+</footer>
+
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js" integrity="sha384-cMkvdD8LoxVzGF/RPUKAcvmm49FQ0oxwDF3BGKtDXcEc+T1b2N+teh/OJfpU0jr6" crossorigin="anonymous"></script>
+<!--
+  MAINTAINER NOTE — inline-math delimiter vs literal dollar signs
+  ==============================================================
+  The auto-render config below registers both $$...$$ (display) and a single-dollar
+  inline delimiter. The single-dollar form is fine for a page whose only dollar
+  signs are math, but it silently corrupts any page that also quotes USD costs:
+  the renderer pairs the dollar signs of two amounts into one formula and typesets
+  all the prose between them as italic gibberish. The source stays 100% valid
+  HTML, so structural checks cannot see it — only a browser can.
+
+  RULE: if the paper reports costs / prices / dollar amounts in the prose, delete
+        the single-dollar entry below and write inline math as \( ... \).
+        Keep $$...$$ for display math.
+
+  Why the default is not removed here: many pages legitimately use single-dollar
+  math, and dropping the delimiter would turn every one of those into literal
+  text. So the default stays and two checks guard the edge:
+    * scripts/validate.py      — flags source-level single-dollar vs prose-amount conflicts
+    * scripts/render_assert.py — loads the page in Chromium and asserts every
+                                 amount still appears literally in the rendered text
+-->
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js" integrity="sha384-hCXGrW6PitJEwbkoStFjeJxv+fSOOQKOPbJxSfM6G5sWZjAyWhXiTIIAmQqnlLlh" crossorigin="anonymous" onload="renderMathInElement(document.body, {delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],throwOnError:false});"></script>
+<script>
+(function(){
+  // 深色模式:记忆偏好,默认跟随系统
+  var KEY = 'pr-theme';
+  function apply(t){
+    document.documentElement.setAttribute('data-theme', t);
+    try{ localStorage.setItem(KEY, t); }catch(e){}
+  }
+  var saved = null;
+  try{ saved = localStorage.getItem(KEY); }catch(e){}
+  if (!saved) saved = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  apply(saved);
+  document.querySelector('.theme-toggle').addEventListener('click', function(){
+    var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    apply(cur);
+  });
+
+  // lightbox:点击图片查看原图
+  var lb = document.getElementById('lightbox'), lbImg = document.getElementById('lbImg'), lbCap = document.getElementById('lbCap');
+  function openLb(img){
+    lbImg.src = img.currentSrc || img.src;
+    lbImg.alt = img.alt || '';
+    var cap = img.closest('figure');
+    lbCap.textContent = cap ? cap.querySelector('figcaption').innerText.replace(/\s+/g, ' ').trim() : '';
+    lb.classList.add('open');
+    document.body.style.overflow = 'hidden';
+  }
+  function closeLb(){ lb.classList.remove('open'); document.body.style.overflow = ''; }
+  document.querySelectorAll('figure.fig img').forEach(function(img){
+    img.addEventListener('click', function(){ openLb(img); });
+  });
+  document.getElementById('lbClose').addEventListener('click', closeLb);
+  lb.addEventListener('click', function(e){ if (e.target === lb) closeLb(); });
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape') closeLb(); });
+
+  // 回到顶部
+  var bt = document.getElementById('backTop');
+  window.addEventListener('scroll', function(){
+    if (window.scrollY > 500) bt.classList.add('show'); else bt.classList.remove('show');
+  });
+  bt.addEventListener('click', function(){ window.scrollTo({top:0, behavior:'smooth'}); });
+
+  // 阅读进度条 + 窄屏章节条自动跟随当前小节
+  var pr = document.getElementById('readProgress');
+  var bar = document.querySelector('.topbar .linkbar');
+  var jumpLinks = bar ? [].slice.call(bar.querySelectorAll('a')) : [];
+  function syncProgress(){
+    var h = document.documentElement.scrollHeight - window.innerHeight;
+    var y = window.scrollY || document.documentElement.scrollTop;
+    if (pr) pr.style.transform = 'scaleX(' + (h > 0 ? Math.min(1, Math.max(0, y / h)) : 0) + ')';
+    if (!jumpLinks.length) return;
+    // 高亮当前小节对应 chip
+    var active = null;
+    for (var i = 0; i < jumpLinks.length; i++){
+      var t = document.getElementById(jumpLinks[i].getAttribute('href').slice(1));
+      if (t && t.getBoundingClientRect().top <= 90) active = jumpLinks[i];
+    }
+    for (var j = 0; j < jumpLinks.length; j++){
+      if (jumpLinks[j] === active){
+        jumpLinks[j].style.color = 'var(--accent)';
+        jumpLinks[j].style.borderColor = 'var(--accent)';
+        // 让当前 chip 滚入可视区(仅窄屏条内部滚动,不影响页面)
+        if (active.offsetLeft < bar.scrollLeft ||
+            active.offsetLeft + active.offsetWidth > bar.scrollLeft + bar.clientWidth){
+          bar.scrollLeft = Math.max(0, active.offsetLeft - 16);
+        }
+      } else {
+        jumpLinks[j].style.color = '';
+        jumpLinks[j].style.borderColor = '';
+      }
+    }
+  }
+  var ticking = false;
+  window.addEventListener('scroll', function(){
+    if (!ticking){
+      ticking = true;
+      (window.requestAnimationFrame || setTimeout)(function(){ syncProgress(); ticking = false; });
+    }
+  }, {passive:true});
+  window.addEventListener('resize', syncProgress);
+  syncProgress();
+})();
+</script>
+
+</body>
+</html>

@@ -40,6 +40,8 @@ PAGES = [
     "/efficient-inference/star/en.html",
     "/efficient-inference/minimax-m4/",
     "/efficient-inference/minimax-m4/en.html",
+    "/efficient-inference/ainfer-pd/",
+    "/efficient-inference/ainfer-pd/en.html",
     "/benchmarks/mmlongembed/",
     "/benchmarks/mmlongembed/en.html",
     "/benchmarks/longharness/",

@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="AInfer-PD 中文精读:分段集合通信排序、DeepEP 阶段状态隔离与分布式 MoE rollout 实验。">
+<meta name="keywords" content="AInfer-PD, MoE, agentic RL, prefill decode, DeepEP, paper reading">
+<meta property="og:type" content="article">
+<meta property="og:title" content="AInfer-PD 论文精读 · 通信安全的原位 P/D 复用">
+<meta property="og:description" content="AInfer-PD 中文精读:分段集合通信排序、DeepEP 阶段状态隔离与分布式 MoE rollout 实验。">
+<meta property="og:url" content="https://qqtang-code.github.io/Paper-Reading-Collection/efficient-inference/ainfer-pd/">
+<meta name="theme-color" content="#2f5bd9">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css" integrity="sha384-5TcZemv2l/9On385z///+d7MSYlvIEw9FuZTIdZ14vJLqWphw7e7ZPuOiCHJcFCP" crossorigin="anonymous">
+<title>AInfer-PD 论文精读 · 通信安全的原位 P/D 复用</title>
+<style>
+  /* ===== 图文配合精读页样式(paper-reading-html skill v2)===== */
+  :root{
+    --bg:#f6f8fb; --card:#ffffff; --ink:#1b2432; --muted:#5c6675;
+    --accent:#2f5bd9; --accent-soft:#e8edfb; --teal:#0d8a6d; --teal-soft:#e3f4ee;
+    --border:#dde3ec; --th-bg:#eef1f7; --code-bg:#f3f5f9;
+    --topbar-bg:rgba(255,255,255,.85); --shadow:0 2px 14px rgba(16,30,60,.10);
+    --hl-yellow:#fff3bf;
+  }
+  html[data-theme="dark"]{
+    --bg:#0f1420; --card:#171e2d; --ink:#e8ecf4; --muted:#9aa6ba;
+    --accent:#6e95f5; --accent-soft:#1d2a47; --teal:#3dd6ae; --teal-soft:#0f2e26;
+    --border:#26314a; --th-bg:#1c2436; --code-bg:#131a29;
+    --topbar-bg:rgba(15,20,32,.88); --shadow:0 2px 14px rgba(0,0,0,.45);
+    --hl-yellow:#4a3a10;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0; padding:0; background:var(--bg); color:var(--ink);
+       font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+       line-height:1.85; font-size:16px; transition:background .25s ease,color .25s ease}
+  .wrap{max-width:1180px; margin:0 auto; padding:0 28px}
+
+  /* 顶部常驻导航 */
+  .topbar{position:sticky; top:0; z-index:60; background:var(--topbar-bg);
+          backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+          border-bottom:1px solid var(--border); transition:background .25s ease}
+  /* 阅读进度条:贴在顶栏底边,纯 CSS transform 驱动 */
+  .topbar .progress{position:absolute; left:0; bottom:-1px; height:2px; width:100%;
+                    background:var(--accent); transform:scaleX(0); transform-origin:0 50%;
+                    opacity:.9; pointer-events:none}
+  @media print{.topbar .progress{display:none!important}}
+  .topbar .inner{max-width:1180px; margin:0 auto; padding:10px 28px; display:flex; align-items:center; gap:14px}
+  .topbar .brand{font-weight:800; font-size:15px; color:var(--ink); text-decoration:none; white-space:nowrap}
+  .topbar .brand span{color:var(--accent)}
+  .topbar .links{display:flex; gap:14px; margin-left:auto; align-items:center}
+  .topbar a.jump{font-size:13px; color:var(--muted); text-decoration:none; white-space:nowrap}
+  .topbar a.jump:hover{color:var(--accent)}
+  .theme-toggle{border:1px solid var(--border); background:var(--card); color:var(--ink);
+                border-radius:8px; padding:4px 10px; font-size:12.5px; cursor:pointer}
+  .theme-toggle:hover{border-color:var(--accent)}
+  /* 窄屏:桌面章节链接隐藏,改用可横向滚动的章节条(不占高度、无需 JS 抽屉) */
+  .topbar .linkbar{display:none}
+  @media (max-width:860px){
+    .topbar a.jump{display:none}
+    .topbar .inner{flex-wrap:wrap; gap:8px 10px; padding:9px 18px 8px}
+    .topbar .links{gap:8px}
+    .topbar .linkbar{display:flex; order:3; width:100%; gap:8px; overflow-x:auto;
+                     scrollbar-width:none; -ms-overflow-style:none; padding:2px 0 3px;
+                     margin:0; -webkit-overflow-scrolling:touch}
+    .topbar .linkbar::-webkit-scrollbar{display:none}
+    .topbar .linkbar a{flex:0 0 auto; font-size:12.5px; color:var(--muted); text-decoration:none;
+                       white-space:nowrap; padding:4px 11px; border:1px solid var(--border);
+                       border-radius:999px; background:var(--card)}
+    .topbar .linkbar a:hover,.topbar .linkbar a:focus-visible{color:var(--accent); border-color:var(--accent)}
+  }
+  @media print{.topbar .linkbar{display:none!important}}
+
+  header.hero{background:linear-gradient(135deg,#1f2c52 0%,#2f5bd9 60%,#3f7de0 100%);
+              color:#fff; padding:60px 0 52px; margin:0}
+  header.hero .kicker{font-size:13px; letter-spacing:.18em; text-transform:uppercase; opacity:.85; font-weight:600}
+  header.hero h1{font-size:33px; line-height:1.35; margin:14px 0 10px; font-weight:800}
+  header.hero .subtitle{font-size:17px; opacity:.92; max-width:900px}
+  header.hero .meta{margin-top:22px; font-size:13.5px; opacity:.9; display:flex; flex-wrap:wrap; gap:8px 22px}
+  header.hero .meta a{color:#cfe0ff; text-decoration:none}
+  .pill{display:inline-block; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.28);
+        padding:2px 12px; border-radius:999px; font-size:12.5px; margin:0 6px 6px 0}
+
+  .toc{background:var(--card); border:1px solid var(--border); border-radius:12px;
+       padding:22px 28px; margin:36px auto; max-width:900px}
+  .toc ol{margin:0; padding-left:22px; columns:2; column-gap:40px}
+  .toc li{margin:4px 0; font-size:14.5px}
+  .toc a{color:var(--accent); text-decoration:none}
+
+  section{margin:56px 0}
+  h2.sec{font-size:26px; font-weight:800; margin:0 0 6px; padding-bottom:10px; border-bottom:3px solid var(--accent); display:inline-block}
+  .sec-no{font-size:13px; color:var(--accent); font-weight:700; letter-spacing:.14em; text-transform:uppercase; margin-bottom:4px}
+  h3{font-size:19px; margin:32px 0 10px; font-weight:700}
+  h4{font-size:16.5px; margin:22px 0 8px; font-weight:700}
+  p{margin:10px 0}
+  .lead{font-size:17px; color:#38404f}
+  html[data-theme="dark"] .lead{color:#c6cedd}
+  strong{font-weight:700}
+  .muted{color:var(--muted)}
+
+  /* 术语缩略词 */
+  abbr[title]{text-decoration:underline dotted; cursor:help; text-decoration-color:var(--accent)}
+
+  .note{background:var(--accent-soft); border-left:4px solid var(--accent);
+        border-radius:0 10px 10px 0; padding:13px 20px; margin:16px 0; font-size:15px}
+  .takeaway{background:var(--teal-soft); border-left:4px solid var(--teal);
+            border-radius:0 10px 10px 0; padding:13px 20px; margin:16px 0; font-size:15px}
+  .kv{display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:14px; margin:18px 0}
+  .kv .item{background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px 18px}
+  .kv .k{font-size:12.5px; color:var(--muted); font-weight:600; letter-spacing:.04em}
+  .kv .v{font-size:16.5px; font-weight:700; margin-top:2px}
+  .kv .v small{font-weight:400; color:var(--muted); font-size:12.5px; display:block}
+
+    /* 公式:KaTeX 渲染(display 用 $$…$$,内联用 $…$;避免 Unicode 组合字符) */
+  .math{background:var(--code-bg); border:1px solid var(--border); border-radius:10px;
+        padding:14px 22px; margin:14px auto; max-width:820px; text-align:center;
+        overflow-x:auto}
+  .math .katex-display{margin:0}
+  .math>.katex{font-size:1.06rem}
+  p .katex, li .katex{font-size:1em}
+
+  /* 图片:等比缩放,绝不裁剪;点击看原图 */
+  figure.fig{margin:20px 0 8px; padding:0}
+  figure.fig img{display:block; margin:0 auto; max-width:100%; height:auto;
+                 border:1px solid var(--border); border-radius:8px; background:#fff; cursor:zoom-in}
+  figure.fig figcaption{margin:0; padding:9px 2px 0; border-top:1px solid var(--border);
+                        font-size:13px; line-height:1.72; color:var(--muted)}
+  figure.fig figcaption b{color:var(--ink); font-weight:600}
+  /* 中文解读是图注主体:给足字号与对比度,英文原句降为次要信息 */
+  figure.fig figcaption .zh{display:block; margin-top:5px; color:#333c4b; font-size:14px}
+  html[data-theme="dark"] figure.fig figcaption .zh{color:#cdd5e3}
+  figure.fig figcaption .pgref{display:block; margin-top:6px; font-size:11.5px; color:var(--muted); opacity:.8}
+  .zoom-hint{font-size:12px; color:var(--muted); text-align:center; margin:4px 0 0; opacity:.85}
+
+  /* lightbox 全图查看 */
+  .lightbox{position:fixed; inset:0; z-index:200; background:rgba(5,10,23,.92);
+            display:none; align-items:center; justify-content:center; flex-direction:column; padding:20px}
+  .lightbox.open{display:flex}
+  .lightbox img{max-width:96vw; max-height:86vh; object-fit:contain; border-radius:6px; background:#fff}
+  .lightbox .lb-cap{color:#dfe6f5; font-size:13.5px; margin-top:14px; max-width:900px; text-align:center}
+  .lightbox .lb-close{position:absolute; top:18px; right:28px; color:#fff; font-size:34px; line-height:1;
+                      cursor:pointer; opacity:.8; background:none; border:none}
+  .lightbox .lb-close:hover{opacity:1}
+
+  table.data{border-collapse:collapse; margin:0 auto; font-size:13.5px; line-height:1.5; background:var(--card)}
+  table.data caption{caption-side:top; text-align:left; font-weight:700; font-size:14px; padding:10px 4px; color:var(--ink)}
+  table.data th{background:var(--th-bg); border:1px solid var(--border); padding:7px 11px; font-weight:700; white-space:nowrap}
+  table.data td{border:1px solid var(--border); padding:6px 11px; text-align:center; white-space:nowrap}
+  table.data td:first-child, table.data th:first-child{text-align:left}
+  table.data.wrap td{white-space:normal; text-align:left; vertical-align:top}
+  table.data.wrap th{white-space:normal}
+  table.data.wrap td:first-child{font-weight:600}
+  table.data tr.hl td{background:#eef3ff; font-weight:700}
+  html[data-theme="dark"] table.data tr.hl td{background:#23304f}
+  table.data tbody tr:nth-child(even):not(.hl) td{background:#fafbfd}
+  html[data-theme="dark"] table.data tbody tr:nth-child(even):not(.hl) td{background:#141b29}
+  .tbl-wrap{overflow-x:auto; margin:14px 0; border-radius:10px}
+  .tbl-wrap .data{border:1px solid var(--border)}
+  .tbl-note{font-size:13.5px; color:var(--muted); margin:8px 0 14px; text-align:center}
+
+  ul.tight{margin:8px 0; padding-left:22px}
+  ul.tight li{margin:5px 0}
+
+  .back-top{position:fixed; right:26px; bottom:30px; z-index:90; width:44px; height:44px; border-radius:50%;
+            background:var(--accent); color:#fff; border:none; font-size:20px; cursor:pointer;
+            box-shadow:var(--shadow); display:none}
+  .back-top.show{display:block}
+  .back-top:hover{filter:brightness(1.1)}
+
+  footer{margin-top:70px; padding:34px 0 50px; border-top:1px solid var(--border);
+         color:var(--muted); font-size:13.5px; text-align:center}
+
+  /* 打印 */
+  @media print{
+    .topbar,.back-top,.theme-toggle,.lightbox{display:none!important}
+    body{background:#fff; color:#000}
+    figure.fig{break-inside:avoid}
+    .tbl-wrap{break-inside:avoid}
+    a{color:#000; text-decoration:none}
+  }
+  @media (max-width:760px){
+    body{font-size:15px}
+    header.hero h1{font-size:25px}
+    .toc ol{columns:1}
+    .math{font-size:14px}
+  }
+
+  .lang-toggle{border:1px solid var(--border); background:var(--card); color:var(--ink);
+               border-radius:8px; padding:4px 10px; font-size:12.5px; cursor:pointer;
+               text-decoration:none; font-weight:700; white-space:nowrap}
+  .lang-toggle:hover{border-color:var(--accent); color:var(--accent)}
+  figure.fig figcaption .ex{display:block; margin-top:5px; color:#333c4b; font-size:14px}
+  html[data-theme="dark"] figure.fig figcaption .ex{color:#cdd5e3}
+</style>
+</head>
+<body>
+<nav class="topbar">
+  <div class="inner">
+    <a class="brand" href="#top">AInfer-PD<span>·精读</span></a>
+    <div class="links">
+      <a class="jump" href="#s1">速览</a>
+      <a class="jump" href="#s2">背景</a>
+      <a class="jump" href="#s3">设计</a>
+      <a class="jump" href="#s4">排序</a>
+      <a class="jump" href="#s5">隔离</a>
+      <a class="jump" href="#s6">实验</a>
+      <a class="jump" href="#s7">补充</a>
+      <a class="jump" href="#s8">点评</a>
+      <a class="jump" href="#s9">术语</a>
+      <a class="lang-toggle" href="en.html" title="Read in English" onclick="try{localStorage.setItem('pr-lang','en')}catch(e){}">EN</a>
+      <button class="theme-toggle" aria-label="切换深色/浅色" title="切换深色/浅色">🌓</button>
+    </div>
+    <div class="linkbar" aria-label="章节导航">
+      <a href="#s1">速览</a><a href="#s2">背景</a><a href="#s3">设计</a><a href="#s4">排序</a><a href="#s5">隔离</a><a href="#s6">实验</a><a href="#s7">补充</a><a href="#s8">点评</a><a href="#s9">术语</a>
+    </div>
+  </div>
+  <div class="progress" id="readProgress" aria-hidden="true"></div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="wrap">
+    <div class="kicker">Paper Reading Notes · arXiv:2609.00993v3</div>
+    <h1>AInfer-PD:Communication-Safe In-Place Prefill–Decode Multiplexing for Distributed MoE Rollouts</h1>
+    <div class="subtitle">让分布式 MoE rollout 里的 decode 不必等待整段 prefill:用 rank 对齐的“分段闸门”消除交叉集合通信环,再让 P/D 在同一个 DeepEP 运行时中各占一套可变通信状态。</div>
+    <div class="meta">
+      <span>作者:Guowei Wang 等 · Ant Group</span>
+      <span>论文:<a href="https://arxiv.org/abs/2609.00993">arXiv:2609.00993v3</a></span>
+      <span>系统:AInfer + DeepEP 1.2.1</span>
+      <span>场景:agentic RL rollout · H20-3E / H200</span>
+    </div>
+    <div style="margin-top:18px">
+      <span class="pill">Agentic RL</span><span class="pill">Distributed MoE</span><span class="pill">In-place P/D</span><span class="pill">Collective Ordering</span><span class="pill">DeepEP</span>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+<nav class="toc">
+  <h2>阅读导航(图表按讲述顺序穿插)</h2>
+  <ol>
+    <li><a href="#s1">速览</a>——核心贡献与数字卡片</li>
+    <li><a href="#s2">背景</a>——多轮 rollout、并行拓扑与通信环</li>
+    <li><a href="#s3">设计</a>——总体架构:D 优先调度 + 分段闸门 + 阶段状态</li>
+    <li><a href="#s4">方法</a>——集合通信排序的形式化与进度论证</li>
+    <li><a href="#s5">系统</a>——DeepEP 状态隔离与端到端集成</li>
+    <li><a href="#s6">实验</a>——RQ1–RQ6:trace、端到端、安全与两节点</li>
+    <li><a href="#s7">补充</a>——附录的协议诊断、segment 粒度与 live RL</li>
+    <li><a href="#s8">点评</a>——优点、证据边界、来源与待补测</li>
+    <li><a href="#s9">术语速查</a>(阅读中随时回看)</li>
+  </ol>
+</nav>
+
+<section id="s1">
+  <div class="sec-no">01 · Overview</div>
+  <h2 class="sec">速览</h2>
+
+  <p class="lead">AInfer-PD 的问题不是“新算子”或“新模型结构”,而是一个分布式 MoE 引擎中出现的<strong>通信正确性问题</strong>:prefill 与 decode 共享同一批 GPU、权重和 KV 状态时,两个相位各自发起的集合通信,可能在不同 rank 上形成交叉依赖,导致<strong>全局等待环</strong>。先前“用一整段 prefill 完成来保证顺序”的做法虽安全,却把 decode 推迟到整段 prefill 结束;AInfer-PD 把这个全局约束拆到<strong>安全通信边界</strong>上,让 decode 可以在长 prefill 的段间持续推进。</p>
+
+  <p>论文里有两件事经常被混在一起,必须分开看:</p>
+  <ul class="tight">
+    <li><strong>第一层:安全</strong>。在 ATP2/ADP2 等拓扑中,不同 rank 以相反顺序 enqueue P 的全组 AllReduce 与 D 的 DP-attention AllGather/ReduceScatter,会形成跨 rank 的“进度环”。AInfer-PD 用 rank 对齐的 host enqueue 顺序 + 选择性把冲突 P 集合放在 D graph-launch stream 上,把这个环拆掉;</li>
+    <li><strong>第二层:延迟</strong>。安全解决之后,D 还可能因为协调协议本身而等待。论文贡献是把它从“整段 prefill 完成或入队”压到“若干个安全边界”,从而获得表 3 中的 makespan 改善。</li>
+  </ul>
+
+  <p>先看三种部署形态的结构性差异:</p>
+
+  <figure class="fig">
+    <img src="figs/fig1.png" alt="Figure 1 三种 prefill/decode 执行形态对比">
+    <figcaption>
+      <b>Figure 1:</b>P/D execution choices. Instance-level disaggregation separates model instances and transfers KV state. In-place shares model and KV state. AInfer-PD adds cross-rank collective ordering and phase-owned expert-communication state to the in-place design.
+      <span class="zh">最左是实例级分离:两套模型池 + KV 迁移;中间是常规 in-place 复用:同一套权重/KV,靠本地调度或资源分区限制干扰;右侧是 AInfer-PD:保持 in-place 的共享模型/KV,同时补上两条分布式一致性机制——跨 rank 的集合通信顺序和按相位私有的 expert 通信状态。</span>
+          <span class="pgref">报告 p.2</span>
+    </figcaption>
+  </figure>
+
+  <p class="zoom-hint">💡 点击任意图片可查看原始高清大图,再次点击或按 Esc 关闭。</p>
+
+  <div class="note"><b>读数约定:</b>本页全部数字以论文原文为准;凡由本页依据论文配置整理、归纳或换算的内容,均以「<b>整理</b>」「<b>推算</b>」显式标注,便于与论文口径区分。记号沿用论文:\(P\)/\(D\) 分别表示 prefill 与 decode;\(g\) 为世界大小,\(d\) 为 ADP 宽度,\(e\) 为 EP 宽度;\(K\) 为每轮放行的 P 安全边界间隔数(论文称 span)。</div>
+
+  <div class="kv">
+    <div class="item"><div class="k">单节点 vs 同引擎</div><div class="v">7.1–22.5%<small>固定 workload rollout 完成时间下降(H1–H4)</small></div></div>
+    <div class="item"><div class="k">单节点 vs SGLang</div><div class="v">24.8–32.9%<small>同样四个高 P 压力 profile</small></div></div>
+    <div class="item"><div class="k">两节点</div><div class="v">18.0–35.3% / 18.3–31.8%<small>分别 vs AInfer / SGLang</small></div></div>
+    <div class="item"><div class="k">同引擎消融</div><div class="v">8.6% / 19.8%<small>细粒度 vs 全段 enqueue,有/无 trace wait</small></div></div>
+    <div class="item"><div class="k">D 平均等待</div><div class="v">127.3 → 17.5 ms<small>trace-wait 场景的 Global-Enqueue → Fine-grained</small></div></div>
+    <div class="item"><div class="k">Live RL</div><div class="v">17.14 → 14.12 h<small>32 步总 rollout 时间;非配对证据</small></div></div>
+  </div>
+
+  <p>注意 headline 数字中,主实验是<strong>匿名内部 RL trace 的回放</strong>;live-RL 是两次独立运行、步对齐但轨迹可能发散的运营证据。论文自己把这两类证据区分得比较清楚,后文点评里会进一步讨论。</p>
+
+  <div class="takeaway"><b>一句话概括:</b>AInfer-PD 的技术核心是“共享同一份权重/KV 的原位 P/D 复用”加上两件分布式系统里的新东西——(1) 排序:用分段闸门保证每 rank 的冲突集合通信顺序一致;(2) 所有权:让 normal-P 和 low-latency-D 在一个 DeepEP 运行时里各占自己的可变协议/传输状态。前者解锁安全边界,后者解锁 DeepEP 专门路径的并发使用。</div>
+</section>
+
+<section id="s2">
+  <div class="sec-no">02 · Background</div>
+  <h2 class="sec">背景:agentic rollout、并行拓扑与死锁环</h2>
+
+  <h3>多轮 rollout 为什么“P 会不断来”</h3>
+  <p>RL rollout 的基本单元不是一个单轮请求,而是一组<strong>多轮依赖轨迹</strong>:模型解码一个动作,等待工具/环境响应,追加观测后再继续下一轮生成。不同轨迹的工具时延、输出长度和终止时间不同,所以在一个长期 decode 的场景里,总有一些轨迹在等待环境后释放新的 continuation prefill。论文的原话是:系统的目标是最快完成一个固定集合的依赖轨迹——<strong>推迟 decode 会推迟环境交互,推迟返回的 prefill 又会推迟下一轮 decode</strong>。这也是为什么 makespan(完成整个固定 workload)是论文的主要指标,而不是单请求 TTFT。</p>
+
+  <p>两条路线各有代价:</p>
+  <ul class="tight">
+    <li><strong>实例级 P/D 分离</strong>:P/D 各自一套 worker 池,容量和通信域独立,但每轮都要做 KV 迁移,且权重复制;(Splitwise、DistServe、Mooncake 等)</li>
+    <li><strong>原位复用</strong>:同一 GPU 池共享权重与 KV 状态,以调度/资源分区控制干扰,代价是本论文要解决的分布式通信正确性。</li>
+  </ul>
+
+  <h3>并行拓扑与 phase-specific 集合通信</h3>
+  <p>大型 MoE 推理常见结构是:attention data parallelism(ADP)+ 每个 attention replica 内的 TP(ATP)+ 更大范围 expert parallelism(EP)通信。论文用世界大小推导出两个派生宽度:</p>
+
+  <div class="math">$$\mathrm{ATP}=\frac{g}{d},\qquad \mathrm{ETP}=\frac{g}{e}$$</div>
+
+  <p>除特别说明外论文取 \(e\) 使 ETP 为 1,因此用 EP/ADP 简写拓扑。例如 EP8/ADP2 在 8 GPU 上对应 ATP4。<span class="muted">(本页推算:8 / 2 = 4,与论文表 2 一致。)</span></p>
+
+  <p>关键在于:ADP 并不要求 P/D 使用相同 collective 路径。实践中,可变长 P 常走 <strong>eager 的模型级 TP AllReduce</strong>,而 padded D 常用 <strong>CUDA Graph replay 的 DP-attention ReduceScatter/AllGather</strong>。SGLang 和 AInfer 都在这种组合里使用该映射。于是,这两个通信组的参与者集合是相交的,冲突就埋在拓扑里。</p>
+
+  <h3>环是怎么闭合的</h3>
+  <p>每个 attention replica 独立调度自己的 ready work,所以不同 replica 可以在不同时刻进入 P 或 D。当多个 communicator 共享设备时,NCCL 要求跨 rank 一致的发起顺序,CUDA Graph 发起也遵循类似规则。一旦某些 rank 先发 D 集合、另一些先发 P 集合,每个集合都可能等待被另一相位占住的 rank,形成全局进度环。图 2 展示了这个机制:</p>
+
+  <figure class="fig">
+    <img src="figs/fig2.png" alt="Figure 2 交叉集合通信顺序导致的进度环与对齐后的修复">
+    <figcaption>
+      <b>Figure 2:</b>A crossed collective-order failure in an ATP2/ADP2 path. (a) Opposite orders of P full-group AllReduce and D DP-attention AllGather form a device progress cycle. (b) AInfer-PD orders the conflicting pair D-before-P on every rank; other P computation and nonintersecting communication remain asynchronous.
+      <span class="zh">左半是故障:rank 0–1 先发 D:AG,rank 2–3 先发 P:AR,D 的 AllGather 等待 rank 2/3,P 的 AllReduce 又等待 rank 0/1,闭合等待环。右半是 AInfer-PD:把冲突的 D/P 集合在各 rank 上固定为 D-before-P,其余 P 计算和非交叉通信仍在后台异步执行——排序只约束冲突对,不把所有 P 工作串行化。</span>
+          <span class="pgref">报告 p.2</span>
+    </figcaption>
+  </figure>
+
+  <p>一个容易被忽视的事实:<strong>为 P/D 建两个独立 communicator 不能解决这个环</strong>。论文的附录实验(Table S2)显示,交叉拓扑下“separate communicators”仍然反复 stall;只有单轴拓扑或降低 kernel residency 才能避开,而选择性排序三次完整回放全部成功。这说明问题不在“是否有独立通信对象”,而在“两个相交组里的 kernel 必须以一致的跨 rank 顺序变成 resident”。</p>
+
+  <div class="takeaway"><b>小结:</b>背景章最重要的信息是,论文不是在做一个普适的“避免 GPU 集合通信死锁”框架,而是针对一组非常具体的交叉 collective pair(P 的 full-TP AllReduce vs D 的 DP-attention RS/AG),把它们的顺序在一个分布式调度协议里统一掉。范围窄,但场景真实——SGLang 与 AInfer 都采用了这条 P/D collective 映射。</div>
+</section>
+
+<section id="s3">
+  <div class="sec-no">03 · Design</div>
+  <h2 class="sec">设计:AInfer-PD 执行结构</h2>
+
+  <p>图 3 是整篇论文的执行图,可以按三个层次读:</p>
+
+  <figure class="fig">
+    <img src="figs/fig3.png" alt="Figure 3 AInfer-PD 执行与通信路径">
+    <figcaption>
+      <b>Figure 3:</b>AInfer-PD execution and communication paths. The rank-shared scheduler and segment turnstile interleave D iterations with segments of one P execution. (a) Selective ordering places the conflicting P full-TP collective after D’s DP-attention collectives. (b) D and P independently own low-latency and normal-path DeepEP state. Both phases share model weights, KV cache, and GPUs; DeepEP retains one process-level runtime.
+      <span class="zh">上半:一个 rank-shared scheduler 先准入 ready D,再用剩余 batch/KV 容量给 P;一个 P 执行被切成 segment 1、segment 2…,每个 D 迭代之间插入一个 P 段。左下 (a):排序层只把冲突的 P full-TP collective 放在 D collective 之后,其他 P 工作异步。右下 (b):DeepEP 状态按相位私有——P 用 normal state,D 用 low-latency state,但进程级 DeepEP/NVSHMEM 运行时仍是一份。底部强调三者共享:模型权重、KV cache、GPU 池。</span>
+          <span class="pgref">报告 p.3</span>
+    </figcaption>
+  </figure>
+
+  <h3>Rank-shared scheduler:D 优先,剩余容量给 P</h3>
+  <p>每个调度步,rank-shared planner 先为 ready D 准备执行输入,并预留 D 和 MTP lookahead 所需的 batch/KV 容量,然后把剩余容量给 P。论文把这一步称为“rank-shared”,意味着所有参与 rank 的准入决定要一致;否则,某个 rank 会让 D 走一条 collective 路径而另一 rank 走另一条,回到交叉顺序问题。P 请求自准入起持有自己的 KV 预留,直到被提升为 decode 或被取消;取消时,已提交的 P 工作必须先排空,存储才能复用。</p>
+
+  <h3>Safe boundary 与 P epoch</h3>
+  <p>每个 P 执行被称为一个 epoch,由一组<strong>安全边界</strong>切分。这些边界是 backend 暴露出来的位置:在 P 可以暂停“进一步提交通信”、但已入队的 GPU work 仍继续执行时,插入 D 是安全的。关键设计是:边界由具体 backend 发布——non-DeepEP 路径在注册过的 layer boundary 发布;DeepEP 路径在 split-phase normal dispatch 的 notification 之后发布。也就是说,排序协议本身不依赖模型层私有结构,而是依赖 backend 显式提供的“可暂停点”。</p>
+
+  <h3>为什么可以“不等整段 P 完成”</h3>
+  <p>论文在这里划出了非常清晰的一条线:<strong>协议的 CPU 控制阶段不 enqueue GPU collective、不等待 CUDA event、不做 stream sync、不等 collective 完成</strong>。Pre-D rendezvous 只保证所有 rank 都到达当前允许端点或已完成 P epoch;Post-D rendezvous 只保证所有 rank 都把 D 的注册 collective 入队完成。已提交的 P GPU 工作在这两个 CPU 阶段继续执行。这也是论文反复强调“asynchronous enqueue 不等于 no fence”的原因——Global-Enqueue 已经没有 GPU completion fence,但 D 仍要等整段 P 的 host 提交;AInfer-PD 把这个等待压到 \(K\) 个边界间隔。</p>
+
+  <div class="takeaway"><b>设计章结论:</b>AInfer-PD 的顶层结构是“D 优先的原位调度 + 分段 P + 分布式一致性协议”。若只有前两者,它退化为常见的 in-place P/D 调度;后两者才是这篇论文的核心增量。</div>
+</section>
+
+<section id="s4">
+  <div class="sec-no">04 · Method</div>
+  <h2 class="sec">方法:分段闸门与选择性设备排序</h2>
+
+  <h3>4.1 rank-aligned segment turnstile</h3>
+  <p>论文的 controller 状态可概括为:</p>
+  <ul class="tight">
+    <li><strong>epoch \(e\)</strong>:一个 P 执行;</li>
+    <li><strong>边界 \(i=0,1,\dots\)</strong>:单调递增的安全边界标识;</li>
+    <li><strong>\(r\)</strong>:本 rank 已到达的最大边界(初始 \(-1\));</li>
+    <li><strong>\(p\)</strong>:当前允许 P 提交到的端点,限制 P 在下一次 D 迭代前最多可提交多远;</li>
+    <li><strong>\(K\)</strong>:每轮 D enqueue 后再放行的边界间隔数(span)。</li>
+  </ul>
+
+  <figure class="fig">
+    <img src="figs/fig4.png" alt="Figure 4 rank 对齐的分段闸门协议">
+    <figcaption>
+      <b>Figure 4:</b>Rank-aligned segment turnstile. \(b_i\) and \(b_{i+1}\) are policy-selected endpoints and may span multiple backend boundaries. D waits for \(b_i\), aligns ranks before and after enqueue, then grants the next P segment. DeepEP data submission requires both receive counts and the permit; the next D round waits for \(b_{i+1}\).
+      <span class="zh">从上往下:Pre-D rendezvous 让所有 rank 等到 \(b_i\) 或 P epoch 完成;随后所有 rank 用一致顺序 enqueue D 的注册集合;Post-D rendezvous 确认全部入队;然后 active ranks 把允许端点推进到 \(b_{i+1}\),释放下一个 P segment。右下角显示 DeepEP 的数据提交同时需要 receive counts 和 turnstile permit——这两个条件在图上被拆开,是状态隔离章的关键。</span>
+          <span class="pgref">报告 p.4</span>
+    </figcaption>
+  </figure>
+
+  <p>协议的动作序列(论文附录 A)可转写成:初始 \(p=0\),若 ready D 存在,则 P 先不进入 CUDA;若 D 已入队,则 P 初始得到 \(p=K\)。每个内部 step \(j\),若用 \(G_{e,j}^r\) 表示 rank \(r\) 的 D graph-launch,用 \(R_{e,j}^{r,-}\) 和 \(R_{e,j}^{r,+}\) 表示端点前后相邻的 P routed call,则协议要建立:</p>
+
+  <div class="math">$$R_{e,j}^{r,-}\prec_r G_{e,j}^r\prec_r R_{e,j}^{r,+}$$</div>
+
+  <p>其中 \(\prec_r\) 是共享 stream 上的 enqueue 顺序,因 CUDA stream FIFO 而成为执行顺序。初始端点没有前序 P 调用,完成的 epoch 没有后续 P 调用,因此两端只需要适用的半序。</p>
+
+  <h3>4.2 为什么环被消掉了</h3>
+  <p>论文的进度论证并不复杂:图 2 的环要求存在<strong>相反的跨 rank 顺序</strong>;而 turnstile 让所有 rank 的 enqueue 阶段一致,stream FIFO 又把这个共同顺序落到本地设备上,于是不可能再出现 rank A 先 P、rank B 先 D 的局面。换句话说,环被“协议生成的同向顺序”排除了。</p>
+
+  <p>这个论证的适用条件也写得很清楚:参与 rank 健康、transport 正常、matched participation、CUDA/NCCL 公平推进。controller 也会拒绝 stale/duplicate epoch、missing producer、非单调边界发布和超出 permit 的端点,把这些协议违规当作<strong>校验错误</strong>而不是静默吞掉。</p>
+
+  <h3>4.3 Selective device ordering</h3>
+  <p>Host 顺序一致还不够——同一 GPU 上两条 stream 的设备顺序可以不同。AInfer-PD 的做法非常具体:在每个交叉边界,把注册的 P full-TP AllReduce <strong>放到 D 的 graph-launch stream 上</strong>。于是 stream FIFO 在本地保证“D collective 先于 P collective”,turnstile 又保证这个顺序在所有 rank 一致;非冲突的 P 计算和通信仍在后台 stream 上异步执行。这是“selective”的含义:只序列化冲突对,不序列化整个 P phase。</p>
+
+  <div class="takeaway"><b>方法章结论:</b>AInfer-PD 没有引入新的全局死锁防止器,而是构造了一个很窄的协议:在安全边界处统一 host enqueue,再用 selective stream route 统一设备顺序。代价是 P 的 conflict collective 与 D collective 不能重叠,但 P 的其他 GPU 工作仍可与 D 并发。附录 D 显示这个重叠虽然有限(6.3–6.5%),但存在。</div>
+</section>
+
+<section id="s5">
+  <div class="sec-no">05 · System</div>
+  <h2 class="sec">系统:DeepEP 状态隔离与端到端集成</h2>
+
+  <h3>5.1 为什么要“所有权”而不仅是“隔离”</h3>
+  <p>DeepEP 的 normal mode 和 low-latency mode 本来是<strong>两种替代执行模式</strong>,不是两个可以同时并存的租户。它们共享 buffer、counter、workspace、stream、event 等可变协议/传输状态。若 P/D 共用一个 runtime,只能把 D 推到 normal path,丢掉 low-latency 优势;如果要并发使用两条 path,就必须定义<strong>每个相位独占哪些可变状态</strong>。AInfer-PD 的答案见表 1:</p>
+
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/table1.png" alt="Table 1 并发 DeepEP 运行时中的状态所有权">
+    <figcaption>
+      <b>Table 1:</b>Ownership in the concurrent DeepEP runtime.
+      <span class="zh">第一列是 Shared:NVSHMEM 初始化、rank 拓扑、物理链路、模型权重、KV 存储——这些保持共享;第二列是 P-owned:normal buffer、counter、workspace、stream、event、QP range;第三列是 D-owned:low-latency buffer、counter、workspace、stream、event、double-buffer index、QP range。这个表的精髓是:状态隔离不等于资源复制,进程级 DeepEP 仍是一个,但每相位的可变状态互不触碰。</span>
+          <span class="pgref">报告 p.5</span>
+    </figcaption>
+  </figure></div>
+
+  <p>相位身份从调度一直带到 attention 与 expert 通信,<strong>不由 host thread 或 CUDA stream 推断</strong>。D 的 CUDA Graph 绑定稳定地址和 low-latency 状态;P 用 disjoint eager 输入,不能 reset D 的 metadata。这样,同一张 D graph 无论 P 是否 active 都可以 replay。NIC 带宽、cache 和未预留 SM 仍是共享资源,论文用 admission 与 communication-SM budget 来调节竞争,而不是假设它们互不影响。</p>
+
+  <h3>5.2 网络与生命周期隔离</h3>
+  <p>两个相位自己的 buffer 都使用同一个 global-rank NVSHMEM 空间,但注册<strong>不相交的 per-peer queue-pair(QP)区间</strong>,避免一个相位推进另一个相位的传输状态。构造阶段会先验证 peer mapping,再用 buffer-local 同步避免跨相位 fence。若 device-initiated 通信在 notification 后已无法撤回,一个被放弃的操作会继续 retire 它的 buffer,直到一个静默清理点。这是状态所有权带来的正确性约束,而不是性能优化。</p>
+
+  <h3>5.3 从 normal dispatch 里“挖出”安全边界</h3>
+  <p>DeepEP normal dispatch 原本把 expert notification、receive-count exchange、tensor allocation 和 routed data movement 绑在一起。AInfer-PD 把它切在 notification 之后:此时 peer 已知道 dispatch shape,但 P 还没提交 data movement。P 在后台拿 receive count;只有当 <strong>receive count 与 turnstile permit 都满足</strong>时才提交数据。这样,pending dispatch 的 host 端 count wait 不阻塞 D;每个 P buffer 至多一个 pending dispatch;取消后的半推进状态通过显式状态迁移处理,不能被直接复用。</p>
+
+  <h3>5.4 资源占用</h3>
+  <p>论文给出了一个简洁的 footprint:在 EP8 下,DeepEP 每个rank 为 normal-path NVLink payload 保留 140.2 MiB,为 low-latency RDMA payload 保留 325.0 MiB,合计 465.2 MiB;单相位与双相位配置相同。并发只额外增加 P metadata 和每 peer 128-index QP namespace 中的一个 12-index interval。normal prefill path 使用 132 个 SM 中的 12 个;NIC 带宽和剩余 SM 继续共享。这个数字很重要:论文并没有用双倍 buffer 或双 runtime 换并发,而是把已有两条 path 的状态分租。</p>
+
+  <div class="takeaway"><b>系统章结论:</b>AInfer-PD 的系统贡献是“如何把一个原本二选一的通信 runtime 变成双租户”,核心是所有权清单 + QP 区间切分 + split-phase dispatch 边界。设计优雅之处在于,安全边界不是新加 hook,而是从 normal dispatch 的 notification/data-movement 天然切分中取出来的。</div>
+</section>
+
+<section id="s6">
+  <div class="sec-no">06 · Evaluation</div>
+  <h2 class="sec">实验:从 trace 到两节点部署</h2>
+
+  <h3>6.1 配置与基线</h3>
+  <p>主实验使用 8 张 NVIDIA H20-3E,软件栈为 PyTorch 2.8、CUDA 13.0、NCCL 2.27.7、DeepEP 1.2.1、SGLang 0.5.15。BF16/FP8 使用 42 层内部 MoE checkpoint:hidden size 2560,512 个 routed experts,top-8 routing。两节点使用 16 张 H20-3E 和另一个更大内部 checkpoint。论文的 workload 是<strong>匿名内部 RL trace 回放</strong>:保留请求顺序、大小、多轮依赖、输出长度和 client wait;主 campaign 每次跑完 1,265 个请求(128 个会话),共 6,574,104 输入 token 和 220,862 输出 token。headline 单元格 5 次重复,其他单节点 3 次,报告 median 和 IQR。</p>
+
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/table2.png" alt="Table 2 评测 profile">
+    <figcaption>
+      <b>Table 2:</b>Evaluation profiles. H1–H4 use BF16 and the non-DeepEP MoE backend; crossed cells span BF16/FP8 and MTP off/on. ATP and ETP are derived from world size as \(g/d\) and \(g/e\).
+      <span class="zh">H1/H2 是 1×4、EP1/ADP2、ATP2/ETP4,分别 MTP off/on,走 non-DeepEP,测试交叉 ADP/ATP 排序;H3/H4 是 1×8、EP8/ADP8、ATP1/ETP1,不需要 selective route 和 DeepEP 状态隔离,用来测 in-place 调度本身的收益;Crossed 是 1×8、EP8/ADP2、ATP4/ETP1、DeepEP,测完整设计;Two-node 是 2×8、EP16/ADP8、ATP2/ETP1、DeepEP。</span>
+          <span class="pgref">报告 p.6</span>
+    </figcaption>
+  </figure></div>
+
+  <p>基线有三层含义,不能混着读:</p>
+  <ul class="tight">
+    <li><strong>同引擎基线</strong>:AInfer,strict prefill priority 且 P/D multiplexing 关闭——这是“同一套引擎/内核下的策略差异”;</li>
+    <li><strong>同引擎消融</strong>:Global-Complete / Global-Enqueue / Fine-grained——固定 phase-owned DeepEP state,只改协调策略;</li>
+    <li><strong>whole-stack 基线</strong>:SGLang,同 requests、token budget、缓存、overlap scheduling、MTP 设置;matched MTP 用三步 top-1 NextN、4 个 draft token。</li>
+  </ul>
+
+  <h3>6.2 RQ1:trace 里到底有什么</h3>
+  <p>论文先回答一个常被跳过的问题:rollout critical path 上递归的 P 到底是什么形状。图 5 给出四组 CCDF:</p>
+
+  <figure class="fig">
+    <img src="figs/fig5.png" alt="Figure 5 内部 RL trace 的分布">
+    <figcaption>
+      <b>Figure 5:</b>Distributions in the anonymized internal reinforcement-learning rollout trace. Panels show empirical CCDFs of (a) newly appended prompt tokens, (b) generated tokens, (c) retained context length, and (d) trace-derived completion-relative client wait. Annotations give sample count and p50/p90/p99. Both axes are logarithmic.
+      <span class="zh">(a) prompt increment p50/p90/p99 = 292 / 2,008 / 3,062 token;(b) decode output = 88 / 391 / 1,057;(c) context depth = 4,716 / 8,828 / 12,507;(d) client wait \(n=1,137\),中位数 3.10 s、p99 15.30 s。四幅都呈重尾——多轮会话中少数几个很长的追加/生成/等待会主导调度压力。</span>
+          <span class="pgref">报告 p.7</span>
+    </figcaption>
+  </figure>
+
+  <p>这条 trace 最多有 10 个因果依赖 turn,1,137 个 continuation 在上一轮 generation 完成后才释放。论文还特别指出:completion-relative client wait 的中位 3.10 s、p99 15.30 s,而 headline 配置把 continuation 立即释放;RQ5 再用 0/0.01/0.03/0.10 的 wait 缩放做敏感性。这是一个把真实 trace 和可控实验分离的干净设计。</p>
+
+  <h3>6.3 RQ2:固定 workload 完成</h3>
+
+  <figure class="fig">
+    <img src="figs/fig6.png" alt="Figure 6 固定 workload 端到端对比">
+    <figcaption>
+      <b>Figure 6:</b>Fixed-workload end-to-end comparison using the profiles in Table 2. Panels report (a) replay makespan, (b) completed requests/s, and (c) p99 TTFT. Bars are medians; error bars are IQRs. Since every run completes 1,265 requests, panels a and b are reciprocal views.
+      <span class="zh">H1–H4 下,AInfer-PD 的 E2E 相对 AInfer 分别降 7.1%、8.7%、21.5%、22.5%,相对 SGLang 降 24.8–32.9%。H1/H2 测的是交叉 ADP/ATP 路径;H3/H4 是 ATP1,既不需要 selective route 也不需要 DeepEP 状态隔离,因此它们衡量的是底层 in-place P/D 调度收益。p99 请求完成时间降 21.3–37.9%(vs AInfer)和 39.3–44.0%(vs SGLang);trajectory 完成降 8.2–22.7% 和 27.0–33.4%。</span>
+          <span class="pgref">报告 p.7</span>
+    </figcaption>
+  </figure>
+
+  <p>值得注意的是 p99 TTFT 的变化范围只有 −6.3% 到 +1.2%(相对 AInfer)。也就是说,在单节点 headline profile 上,rollout makespan 的收益基本没有以 TTFT 为代价。两节点场景则不同,后文 Table 4 会看到 TTFT 明显上升。</p>
+
+  <h3>6.4 RQ3:安全协议与 decode 等待</h3>
+  <p>论文在这里做了一个非常好的<strong>消融设计</strong>:三个 policy 保持 admission、生命周期管理、phase-owned DeepEP state、模型和引擎设置不变,只改变“D 要等 P 到什么程度”:</p>
+  <ul class="tight">
+    <li><strong>Global-Complete</strong>:等整个 P 的 GPU 完成;</li>
+    <li><strong>Global-Enqueue</strong>:所有 rank 确认整段 P 的 host enqueue 已完成,但不等 GPU 完成;</li>
+    <li><strong>Fine-grained</strong>:在必要的安全边界处推进。</li>
+  </ul>
+
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/table3.png" alt="Table 3 交叉拓扑协调策略对比">
+    <figcaption>
+      <b>Table 3:</b>Matched crossed-topology safe-PD coordination policies (BF16, DeepEP, MTP off). Makespan and TTFT are median (IQR), \(n=3\); mean D wait is the median across runs of the per-iteration mean.
+      <span class="zh">有 trace wait:Global-Complete 138.5 ms / 179.79 s / 6.26 s;Global-Enqueue 127.3 ms / 181.39 s / 7.14 s;Fine-grained 17.5 ms / 165.83 s / 6.37 s。无 wait:122.6 / 181.12 / 6.64;114.1 / 168.88 / 6.88;18.0 / 135.49 / 7.34。结论有两层:细粒度把 D wait 从 127.3/114.1 ms 压到 17.5/18.0 ms,makespan 再降 8.6%/19.8%;但无 wait 时 p99 TTFT 从 6.88 升到 7.34 s——完成时间与 prefill latency 的 trade-off 真实存在。</span>
+          <span class="pgref">报告 p.7</span>
+    </figcaption>
+  </figure></div>
+
+  <p>这个表最容易被误读为“Fine-grained 全面优于 Global-Complete”。更精确的读法是:Global-Enqueue 已经<strong>去掉了 GPU completion fence</strong>,但 D 仍要等整段 P 的 host 提交;Fine-grained 的增益来自把 host 提交等待也拆小。而 p99 TTFT 的反向变化说明,completion-oriented admission policy 会更早让 P 进入,从而挤压 TTFT。</p>
+
+  <h3>6.5 RQ4:DeepEP 两条 path 能否共存</h3>
+
+  <figure class="fig">
+    <img src="figs/fig7.png" alt="Figure 7 不同精度与 MTP 设置下的 backend 交互">
+    <figcaption>
+      <b>Figure 7:</b>Backend interaction across precision and MTP settings in EP8/ADP2. Base and PD denote AInfer and AInfer-PD; Ord. denotes the non-DeepEP backend. Bars are medians; error bars are IQRs.
+      <span class="zh">四组分别是 BF16、BF16+MTP、FP8、FP8+MTP。Base/Ord 与 PD/Ord 是 non-DeepEP backend 的 AInfer / AInfer-PD;Base/DeepEP 与 PD/DeepEP 是 DeepEP backend。论文报告:EP8/ADP2 下,AInfer-PD 相对 AInfer 在 non-DeepEP 提升 11.7–16.1%,DeepEP 提升 21.8–31.9%;启用 DeepEP 对 AInfer 的 request rate 变化为 −11.3 到 +17.8%,对 AInfer-PD 为 −1.7 到 +30.8%——backend 的收益依赖调度模式。</span>
+          <span class="pgref">报告 p.8</span>
+    </figcaption>
+  </figure>
+
+  <p>并发 phase-specific path 的直接结果:DeepEP + FP8 时,EP8/ADP8 达到 9.18–14.74 requests/s,比 AInfer 高 26.6–50.4%,比 SGLang 高 36.0–62.8%;交叉 EP8/ADP2 在精度/MTP 组合下达到 9.47–15.74 requests/s。这一节的价值在于,它证明了 phase-owned 状态隔离不只是“不崩”,还让 P 正常吞吐路径与 D 低时延路径的并发收益能够兑现。</p>
+
+  <h3>6.6 RQ5:rollout 压力敏感性</h3>
+
+  <figure class="fig">
+    <img src="figs/fig8.png" alt="Figure 8 client wait 敏感性">
+    <figcaption>
+      <b>Figure 8:</b>Sensitivity to completion-relative client wait. P1–P4 scale the trace waits by 0, 0.01, 0.03, and 0.10; the shaded point uses the unmodified trace waits. Panels show (a) completed requests/s and (b) p99 TTFT. Points are medians; error bars are IQRs.
+      <span class="zh">P1–P4 依次把 wait 乘 0、0.01、0.03、0.10。P1–P4 下 AInfer/SGLang 达 6.75–7.23 / 6.75–7.65 requests/s,AInfer-PD 达 8.82–9.09;增益 22.0–34.6% 和 15.2–34.7%。p99 TTFT 6.10–6.42 s,至多高 4.9%/5.9%。阴影点是未修改 trace wait:AInfer-PD 166.93 s,比 AInfer 低 5.5%、比 SGLang 低 11.1%,p99 TTFT 升 4.9%/5.5%。这说明 wait 越长,overlap 机会越少,收益收窄。</span>
+          <span class="pgref">报告 p.8</span>
+    </figcaption>
+  </figure>
+
+  <p>论文还做了一个诚实的 decode-only control:在没有并发 P 的情况下,启用 P/D 路径反而让 request rate 降 6.7%,因此 AInfer-PD 只在存在并发 P 工作时激活。这是很多论文不会主动报告的负结果,值得肯定。</p>
+
+  <h3>6.7 RQ6:两节点与 live-RL</h3>
+
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/table4.png" alt="Table 4 两节点验证">
+    <figcaption>
+      <b>Table 4:</b>Two-node, 16-H20-3E validation (BF16, FA3, MTP off, EP16/ADP8 (ATP2, ETP1), DeepEP, 32K-token P budget). Each cell is a three-run mean; rows increase workload depth at matched within-row work. SG denotes SGLang.
+      <span class="zh">四行 workload 分别是 10/25/50/100 rounds,context avg/max 从 5,197/17,479 到 25,167/101,214;E2E 从 331.57 s 到 3,238.89 s。AInfer-PD 相对 AInfer 降 18.0–35.3%,相对 SGLang 降 18.3–31.8%。但相对 AInfer,p99 TTFT 上升 13.2–37.9%——完成时间优先的 admission 策略在两节点上把代价暴露得更明显。</span>
+          <span class="pgref">报告 p.10</span>
+    </figcaption>
+  </figure></div>
+
+  <p>live-RL 部分是两次独立运行,steps 0–31 的总 rollout 时间从 17.14 小时降到 14.12 小时(17.6%)。因为生成轨迹在每步后可能发散,论文明确称之为 operational 而非 paired evidence。这个边界说明很重要:它是部署效果的有力旁证,但不是受控配对实验。</p>
+
+  <div class="takeaway"><b>实验章结论:</b>证据链分四段:trace 形状(图 5)→ 单节点 makespan(图 6)→ 同引擎策略消融(表 3)→ DeepEP 并发/压力/两节点/线上(图 7、图 8、表 4、图 S2)。最扎实的是中间两段;live-RL 是附加验证。若只引用 headline 数字,容易忽略 p99 TTFT trade-off 与两节点的代价。</div>
+</section>
+
+<section id="s7">
+  <div class="sec-no">07 · Supplement</div>
+  <h2 class="sec">补充:协议诊断、segment 粒度与 live RL</h2>
+
+  <h3>7.1 交叉顺序故障的对照实验</h3>
+  <p>附录 D 把“环”与“等待”分开,做了一组很有说服力的 controls:</p>
+
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/tableS2.png" alt="Table S2 交叉顺序对照与协议验证">
+    <figcaption>
+      <b>Table S2:</b>Crossed-order controls and protocol validation. The first four controls use ATP2/ADP2 except for the single-axis cases.
+      <span class="zh">Separate communicators → recurrent stall;单轴拓扑(ATP1/ADP4、ATP4/ADP1)→ 两者都能完成;residency cap 23 CTAs/SM 完成、24 stalls;selective ordering → 3/3 完整回放完成;rank-skew stress → 2,560/2,560 cycles 完成;delayed-P control → 20/64 cycles 中 D enqueue ACK 早于 P completion。脚注说明五个 seed、最多 20 ms skew。</span>
+          <span class="pgref">报告 p.11</span>
+    </figcaption>
+  </figure></div>
+
+  <p>这组对照证明:故障不是“通信库 bug”,而是特定拓扑组合 + kernel residency 的结构性行为。降低 residency(23 vs 24 CTAs/SM)可以避开,但那是绕路;AInfer-PD 的 selective ordering 是正面消除。</p>
+
+  <p>论文还给出更细的 trace 证据:40-step repaired-path window 中,每个观察 rank 有 468 个 eager P full-TP NCCL kernel 和 57 次 D graph replay;注册 NCCL pair 的重叠为 0 ms,但 P 计算与 D 重叠 31.2/31.6 ms(6.3/6.5%)。concurrent P/D GPU work 为 90.4/87.6%(Global-Enqueue)和 95.0/94.8%(Fine-grained),但这些数字描述的是“有 GPU work”,不是该 pair 的 overlap。</p>
+
+  <h3>7.2 segment 粒度怎么选</h3>
+
+  <figure class="fig">
+    <img src="figs/figS1.png" alt="Figure S1 固定 segment span 与 runtime selector">
+    <figcaption>
+      <b>Figure S1:</b>Fixed segment spans versus the runtime selector (auto). Request rate is normalized to auto within each precision.
+      <span class="zh">六次 selector 运行全部选择 span 2:BF16 下最优,FP8 下与最优固定选择差 ≤0.8%;一个差的固定选择会损失 6.1%。从 span 1 到 4,aggregate prefill wait-for-permit 降 31–34%,但 decode boundary wait 和 prefill enqueue time 分别升 3.9–4.2× 和 3.6–3.7×——更大的段让 P 少等许可,却让 D 更久等下一个边界。</span>
+          <span class="pgref">报告 p.11</span>
+    </figcaption>
+  </figure>
+
+  <h3>7.3 client-wait profile 的原始分布</h3>
+
+  <div class="tbl-wrap"><figure class="fig">
+    <img src="figs/tableS1.png" alt="Table S1 completion-relative client-wait profiles">
+    <figcaption>
+      <b>Table S1:</b>Configured completion-relative client-wait profiles derived from the internal RL trace.
+      <span class="zh">P1/P-heavy:0/0/0 ms;P2 short-idle:31/39/153;P3 mid-idle:93/117/459;P4 P-light:310/388/1,530;unmodified trace:3,104/3,884/15,296。每个系统对 1,137 个 dependent continuation 收到相同配置值。</span>
+          <span class="pgref">报告 p.11</span>
+    </figcaption>
+  </figure></div>
+
+  <h3>7.4 live-RL 步级结果</h3>
+
+  <figure class="fig">
+    <img src="figs/figS2.png" alt="Figure S2 live RL rollout 墙钟时间">
+    <figcaption>
+      <b>Figure S2:</b>Rollout wall-clock time for 32 aligned RL steps in two independent runs. AInfer-PD is lower at every step and by 17.6% in aggregate.
+      <span class="zh">纵轴是 rollout 墙钟分钟,横轴 training step 0–31;AInfer-PD 在每一步都低于 SGLang,总降幅 17.6%。但两次运行的生成轨迹可能发散,因此论文把它归为 operational evidence。</span>
+          <span class="pgref">报告 p.12</span>
+    </figcaption>
+  </figure>
+
+  <div class="note"><b>补充章读法:</b>附录不是“次要数据”。Table S2 是方法有效性最直接的因果证据;Figure S1 是 trade-off 的参数化描述;Table S1 是 RQ5 的构造口径;Figure S2 是唯一接近生产的数据。四者合起来,论文的可信度才完整。</div>
+</section>
+
+<section id="s8">
+  <div class="sec-no">08 · Commentary</div>
+  <h2 class="sec">点评:优点、边界与来源</h2>
+
+  <h3>值得学习的三点</h3>
+  <ul class="tight">
+    <li><strong>把“安全”和“等待”拆开消融。</strong>Global-Enqueue 常被当成“异步化”的终点,论文证明它仍隐含整段 host 提交等待;Fine-grained 的增益来自把等待的粒度也拆小。这个消融设计值得借鉴;</li>
+    <li><strong>状态所有权表非常清晰。</strong>Table 1 没有把“并发”写成黑盒,而是逐对象列出 shared/P-owned/D-owned。对一个通信 runtime 的多租户化改造,这是最好的表达方式;</li>
+    <li><strong>负结果主动披露。</strong>decode-only 下 request rate 降 6.7%、两节点 p99 TTFT 升 13.2–37.9%、live-RL 标注为非配对证据——这些边界让 headline 更可信。</li>
+  </ul>
+
+  <h3>需要注意的证据边界</h3>
+  <ul class="tight">
+    <li><strong>排序结果范围有限。</strong>论文只针对注册的 P full-TP AllReduce 与 D DP-attention collectives 这一对冲突;扩展到新的 collective pair 需要重新识别参与者、安全边界、设备顺序边和 no-work 行为。它不是通用 GPU 死锁防止器;</li>
+    <li><strong>协议假设较理想。</strong>健康 rank/transport、matched participation、fair CUDA/NCCL progress;协议能检测违规,不处理一般系统故障;</li>
+    <li><strong>冲突 collective 本身零重叠。</strong>appendix 显示 registered pair overlap 是 0 ms,并发的是 P 计算与 D(6.3–6.5%)。若读者期待“通信完全重叠”,这里会失望;</li>
+    <li><strong>评测范围。</strong>1–2 个 H20-3E 节点、BF16/FP8、两个 MoE backend、MTP on/off;更大规模和其他硬件仍是开放问题。RQ3 诊断用 H200,不计入性能结果。</li>
+  </ul>
+
+  <h3>与合集内相关工作的关系</h3>
+  <p>在「高效推理」分类里,AInfer-PD 与 <strong>Revisiting Pipeline Parallelism</strong>(⑭)同属通信/调度方向,但对象不同:后者优化的是跨 stage 的 pipeline bubble 与 microbatch 迁移;AInfer-PD 优化的是同一 worker 内 P/D 相位并发时,分布式 MoE 通信的顺序正确性与状态所有权。与 <strong>STAR</strong>(⑮)也不同:STAR 处理 decode 实例间随生成演化的负载/KV 失衡,靠长度预测引导 decode-to-decode 迁移;AInfer-PD 不预测长度,而是让长 prefill 分段推进,为 decode 留出持续前进的通信/调度通道。与 <strong>KITE/SST</strong>(⑬)的对比则更根本:KITE 在训练/扩容层把 prefill 与 decode 的成本分离到不同塔;AInfer-PD 明确选择不分离,在同一模型/KV 副本内解决共存问题。</p>
+
+  <h3>技术来源一览</h3>
+  <p>下表按论文自己的行内引用整理,非论文原表;本页未逐条核对参考文献条目。</p>
+
+  <div class="tbl-wrap">
+  <table class="data wrap">
+    <caption>技术来源一览(据论文行内引用整理,非论文原表)</caption>
+    <thead><tr><th>组件</th><th>论文标注的上游</th><th>本代的改造 / 集成</th></tr></thead>
+    <tbody>
+      <tr><td>chunked prefill / P-D 干扰控制</td><td>Sarathi-Serve(Agrawal et al., 2024)、POD-Attention(Kamath et al., 2025)、Layered Prefill(Lee et al., 2026)</td><td>从“P chunk 粒度”推进到“通信安全边界上的分布式 rank 对齐”</td></tr>
+      <tr><td>原位 P/D 复用</td><td>WindServe(Feng et al., 2025)、semi-PD(Hong et al., 2025)、Nexus(Shi et al., 2025)、DuetServe(Gao et al., 2026)等</td><td>补上 distributed MoE 中交叉 collective 的 rank-consistent 顺序</td></tr>
+      <tr><td>专家并行通信</td><td>DeepEP(DeepSeek-AI, 2025)</td><td>normal/low-latency 双路径由替代模式改为相位私有双租户</td></tr>
+      <tr><td>NCCL 多 communicator 顺序</td><td>NVIDIA NCCL User Guide(2026)</td><td>把“需要全局一致 host launch”变成可执行的 segment turnstile</td></tr>
+      <tr><td>GPU 集合通信死锁</td><td>DFCCL(Pan et al., 2025)</td><td>范围更窄:只处理本论文识别的冲突 pair,而非通用 daemon 调度</td></tr>
+      <tr><td>whole-stack 基线</td><td>SGLang(Zheng et al., 2024)</td><td>同 requests/token budget/caching/overlap scheduling/MTP 的配对比较</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>未披露、值得补测</h3>
+  <ul class="tight">
+    <li><b>代码与配置</b>:论文未披露 AInfer-PD/AInfer 代码仓库;DeepEP 只以上游 artifact 出现在参考文献中,第三方复现有待公开配置;</li>
+    <li><b>更多 collective pair</b>:除 P full-TP AllReduce × D DP-attention RS/AG 外,值得测试其他相交组及新的 device-order edge;</li>
+    <li><b>TTFT 约束下的联合调参</b>:两节点 p99 TTFT 升 13.2–37.9%,值得在固定 TTFT SLO 下联合搜索 P budget 与 segment policy,并报告 goodput/Pareto 曲线;</li>
+    <li><b>通信资源预算敏感性</b>:论文给出 12/132 SM 与 12/128-index QP 的当前配置,但未见不同 SM/QP 预算下的敏感性扫描;</li>
+    <li><b>live-RL 统计置信</b>:仅两次独立运行,轨迹可能发散;更长时间窗与多 seed 的配对/置信区间仍待补。</li>
+  </ul>
+
+  <div class="takeaway"><b>总评:</b>AInfer-PD 是一篇很“系统”的系统论文:机制窄而深,消融设计干净,负结果诚实。它对 agentic RL rollout 的价值明确——把“安全的 P/D 原位复用”从整段 prefill 粒度推进到通信边界粒度;但它不是通用死锁解决框架,也不是通信完全重叠的证据。引用 headline 时,最好同时引用 Table 3 的等待分解与两节点 TTFT 代价。</div>
+</section>
+
+<section id="s9">
+  <div class="sec-no">Glossary</div>
+  <h2 class="sec">术语速查</h2>
+  <p class="muted">阅读中遇到缩写,可随时回到这里;正文里的缩写也可悬停查看释义。</p>
+  <div class="tbl-wrap">
+  <table class="data wrap">
+    <caption>阅读术语表(正文中带虚线下划线的缩写悬停可见)</caption>
+    <thead><tr><th>缩写</th><th>全称</th><th>一句话解释</th></tr></thead>
+    <tbody>
+      <tr><td>P / D</td><td>Prefill / Decode</td><td>处理新输入上下文 / 逐 token 生成;本文中的两个并发相位</td></tr>
+      <tr><td>ADP</td><td>Attention Data Parallelism</td><td>每个 replica 负责不相交序列与 KV;D 的 DP-attention collective 按此分组</td></tr>
+      <tr><td>ATP</td><td>Attention Tensor Parallelism</td><td>每个 attention replica 内的 TP 宽度;P 的 full-TP AllReduce 使用它</td></tr>
+      <tr><td>EP / ETP</td><td>Expert Parallelism / Expert Tensor Parallelism</td><td>专家路由通信范围 / expert 侧 TP;论文默认 ETP=1</td></tr>
+      <tr><td><abbr title="Multi-Token Prediction">MTP</abbr></td><td>Multi-Token Prediction</td><td>一次 decode 迭代起草/验证多个 token;论文用三步 top-1 NextN、4 个 draft token</td></tr>
+      <tr><td><abbr title="Rank-Aligned Segment Turnstile">RST</abbr></td><td>Rank-Aligned Segment Turnstile</td><td>本文核心协议:所有 rank 在安全边界处统一 D/P enqueue 顺序</td></tr>
+      <tr><td><abbr title="Command queue pair">QP</abbr></td><td>Queue Pair</td><td>RDMA 通信端点;P/D 各占每 peer QP 区间的不同 interval</td></tr>
+      <tr><td><abbr title="Compute Unified Device Architecture">CUDA</abbr></td><td>Compute Unified Device Architecture</td><td>NVIDIA GPU 编程/执行模型;stream FIFO 提供设备顺序保证</td></tr>
+      <tr><td><abbr title="NVIDIA Collective Communications Library">NCCL</abbr></td><td>NVIDIA Collective Communications Library</td><td>GPU 集合通信库;多 communicator 共享设备时要求跨 rank 一致顺序</td></tr>
+      <tr><td>DeepEP</td><td>DeepSeek Expert Parallelism Library</td><td>提供 normal(P 吞吐)与 low-latency(D 延迟)两条 expert 通信路径</td></tr>
+      <tr><td><abbr title="NVIDIA Collective Communication Service">NVSHMEM</abbr></td><td>NVIDIA SHMEM</td><td>对称堆通信层;本文 P/D 共用一个 global-rank 空间但 QP 区间不相交</td></tr>
+      <tr><td>CCDF</td><td>Complementary CDF</td><td>对数轴下的 \(P(X\ge x)\),图 5 用来展示重尾分布</td></tr>
+      <tr><td><abbr title="Time To First Token">TTFT</abbr></td><td>Time To First Token</td><td>请求首 token 时延;本文的 admission trade-off 指标</td></tr>
+      <tr><td><abbr title="Interquartile Range">IQR</abbr></td><td>Interquartile Range</td><td>四分位距;论文柱状图的误差线</td></tr>
+      <tr><td><abbr title="Total Field-Programmable Gate Arrays">TFLOP</abbr></td><td>FLOP/s</td><td>算力单位;本文仅用于对数轴/背景描述,无主要结论</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+</div><!-- /wrap -->
+
+<button class="back-top" id="backTop" aria-label="回到顶部" title="回到顶部">↑</button>
+
+<div class="lightbox" id="lightbox" role="dialog" aria-label="图片大图预览">
+  <button class="lb-close" id="lbClose" aria-label="关闭">×</button>
+  <img id="lbImg" src="" alt="">
+  <div class="lb-cap" id="lbCap"></div>
+</div>
+
+<footer>
+  <div class="wrap">
+    本页面为 arXiv:2609.00993v3《AInfer-PD:Communication-Safe In-Place Prefill–Decode Multiplexing for Distributed MoE Rollouts》的人工精读笔记。图片以 300 DPI 摘自论文原文并按比例缩放展示(未裁剪);解读为编者观点,关键数字均与论文原文核对。<br>
+    原文:<a href="https://arxiv.org/abs/2609.00993">arXiv:2609.00993</a> · 所属合集:<a href="../../index.html">Paper Reading Collection</a><br>
+    <span style="opacity:.75">支持深色模式 · 中/EN 切换 · 点击图片看原图 · 阅读进度条 · 打印友好</span>
+  </div>
+</footer>
+
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js" integrity="sha384-cMkvdD8LoxVzGF/RPUKAcvmm49FQ0oxwDF3BGKtDXcEc+T1b2N+teh/OJfpU0jr6" crossorigin="anonymous"></script>
+<!--
+  MAINTAINER NOTE — inline-math delimiter vs literal dollar signs
+  ==============================================================
+  The auto-render config below registers both $$...$$ (display) and a single-dollar
+  inline delimiter. The single-dollar form is fine for a page whose only dollar
+  signs are math, but it silently corrupts any page that also quotes USD costs:
+  the renderer pairs the dollar signs of two amounts into one formula and typesets
+  all the prose between them as italic gibberish. The source stays 100% valid
+  HTML, so structural checks cannot see it — only a browser can.
+
+  RULE: if the paper reports costs / prices / dollar amounts in the prose, delete
+        the single-dollar entry below and write inline math as \( ... \).
+        Keep $$...$$ for display math.
+
+  Why the default is not removed here: many pages legitimately use single-dollar
+  math, and dropping the delimiter would turn every one of those into literal
+  text. So the default stays and two checks guard the edge:
+    * scripts/validate.py      — flags source-level single-dollar vs prose-amount conflicts
+    * scripts/render_assert.py — loads the page in Chromium and asserts every
+                                 amount still appears literally in the rendered text
+-->
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js" integrity="sha384-hCXGrW6PitJEwbkoStFjeJxv+fSOOQKOPbJxSfM6G5sWZjAyWhXiTIIAmQqnlLlh" crossorigin="anonymous" onload="renderMathInElement(document.body, {delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],throwOnError:false});"></script>
+<script>
+(function(){
+  // 深色模式:记忆偏好,默认跟随系统
+  var KEY = 'pr-theme';
+  function apply(t){
+    document.documentElement.setAttribute('data-theme', t);
+    try{ localStorage.setItem(KEY, t); }catch(e){}
+  }
+  var saved = null;
+  try{ saved = localStorage.getItem(KEY); }catch(e){}
+  if (!saved) saved = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  apply(saved);
+  document.querySelector('.theme-toggle').addEventListener('click', function(){
+    var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    apply(cur);
+  });
+
+  // lightbox:点击图片查看原图
+  var lb = document.getElementById('lightbox'), lbImg = document.getElementById('lbImg'), lbCap = document.getElementById('lbCap');
+  function openLb(img){
+    lbImg.src = img.currentSrc || img.src;
+    lbImg.alt = img.alt || '';
+    var cap = img.closest('figure');
+    lbCap.textContent = cap ? cap.querySelector('figcaption').innerText.replace(/\s+/g, ' ').trim() : '';
+    lb.classList.add('open');
+    document.body.style.overflow = 'hidden';
+  }
+  function closeLb(){ lb.classList.remove('open'); document.body.style.overflow = ''; }
+  document.querySelectorAll('figure.fig img').forEach(function(img){
+    img.addEventListener('click', function(){ openLb(img); });
+  });
+  document.getElementById('lbClose').addEventListener('click', closeLb);
+  lb.addEventListener('click', function(e){ if (e.target === lb) closeLb(); });
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape') closeLb(); });
+
+  // 回到顶部
+  var bt = document.getElementById('backTop');
+  window.addEventListener('scroll', function(){
+    if (window.scrollY > 500) bt.classList.add('show'); else bt.classList.remove('show');
+  });
+  bt.addEventListener('click', function(){ window.scrollTo({top:0, behavior:'smooth'}); });
+
+  // 阅读进度条 + 窄屏章节条自动跟随当前小节
+  var pr = document.getElementById('readProgress');
+  var bar = document.querySelector('.topbar .linkbar');
+  var jumpLinks = bar ? [].slice.call(bar.querySelectorAll('a')) : [];
+  function syncProgress(){
+    var h = document.documentElement.scrollHeight - window.innerHeight;
+    var y = window.scrollY || document.documentElement.scrollTop;
+    if (pr) pr.style.transform = 'scaleX(' + (h > 0 ? Math.min(1, Math.max(0, y / h)) : 0) + ')';
+    if (!jumpLinks.length) return;
+    // 高亮当前小节对应 chip
+    var active = null;
+    for (var i = 0; i < jumpLinks.length; i++){
+      var t = document.getElementById(jumpLinks[i].getAttribute('href').slice(1));
+      if (t && t.getBoundingClientRect().top <= 90) active = jumpLinks[i];
+    }
+    for (var j = 0; j < jumpLinks.length; j++){
+      if (jumpLinks[j] === active){
+        jumpLinks[j].style.color = 'var(--accent)';
+        jumpLinks[j].style.borderColor = 'var(--accent)';
+        // 让当前 chip 滚入可视区(仅窄屏条内部滚动,不影响页面)
+        if (active.offsetLeft < bar.scrollLeft ||
+            active.offsetLeft + active.offsetWidth > bar.scrollLeft + bar.clientWidth){
+          bar.scrollLeft = Math.max(0, active.offsetLeft - 16);
+        }
+      } else {
+        jumpLinks[j].style.color = '';
+        jumpLinks[j].style.borderColor = '';
+      }
+    }
+  }
+  var ticking = false;
+  window.addEventListener('scroll', function(){
+    if (!ticking){
+      ticking = true;
+      (window.requestAnimationFrame || setTimeout)(function(){ syncProgress(); ticking = false; });
+    }
+  }, {passive:true});
+  window.addEventListener('resize', syncProgress);
+  syncProgress();
+})();
+</script>
+
+</body>
+</html>

@@ -151,8 +151,8 @@
       <span class="i18n-en">Paper Reading Collection</span>
     </h1>
     <div class="subtitle">
-      <span class="i18n-zh">每篇论文一个"图文配合"的精读页:全部 Figure / Table 以 300 DPI 高清内嵌于对应讲解段落,配逐点解读、术语速查与编者点评。每篇均提供<strong>中文精读版</strong>与<strong>英文版</strong>(十篇旗舰论文为完整英译,其余八篇为英文速读)。</span>
-      <span class="i18n-en">One illustrated reading page per paper: every figure and table embedded at 300 DPI in the paragraph that discusses it, with point-by-point commentary, a glossary and editorial notes. Every paper ships a <strong>full Chinese deep-read</strong> plus an <strong>English edition</strong> (complete English editions for the ten flagship papers, quick-read editions for the other eight).</span>
+      <span class="i18n-zh">每篇论文一个"图文配合"的精读页:全部 Figure / Table 以 300 DPI 高清内嵌于对应讲解段落,配逐点解读、术语速查与编者点评。每篇均提供<strong>中文精读版</strong>与<strong>英文版</strong>(十篇旗舰论文为完整英译,其余九篇为英文速读)。</span>
+      <span class="i18n-en">One illustrated reading page per paper: every figure and table embedded at 300 DPI in the paragraph that discusses it, with point-by-point commentary, a glossary and editorial notes. Every paper ships a <strong>full Chinese deep-read</strong> plus an <strong>English edition</strong> (complete English editions for the ten flagship papers, quick-read editions for the other nine).</span>
     </div>
     <div>
       <span class="pill"><span class="i18n-zh">图文配合</span><span class="i18n-en">Illustrated</span></span>
@@ -163,8 +163,8 @@
       <span class="pill"><span class="i18n-zh">中英双语</span><span class="i18n-en">中文 · English</span></span>
     </div>
     <div class="stats">
-      <div class="s"><span class="i18n-zh">论文 <b>18</b> 篇</span><span class="i18n-en"><b>18</b> papers</span></div>
-      <div class="s"><span class="i18n-zh">图表 <b>182</b> 图 + <b>122</b> 表</span><span class="i18n-en"><b>182</b> figures + <b>122</b> tables</span></div>
+      <div class="s"><span class="i18n-zh">论文 <b>19</b> 篇</span><span class="i18n-en"><b>19</b> papers</span></div>
+      <div class="s"><span class="i18n-zh">图表 <b>192</b> 图 + <b>128</b> 表</span><span class="i18n-en"><b>192</b> figures + <b>128</b> tables</span></div>
       <div class="s"><span class="i18n-zh">分类 <b>3</b> 大类</span><span class="i18n-en"><b>3</b> categories</span></div>
       <div class="s"><span class="i18n-zh">语言 <b>中 / EN</b></span><span class="i18n-en">Languages <b>ZH / EN</b></span></div>
     </div>
@@ -176,12 +176,12 @@
 <section id="matrix">
   <div class="sec-no">How to read the collection</div>
   <h2 class="sec">
-    <span class="i18n-zh">机制对照:18 篇论文的分工图</span>
-    <span class="i18n-en">Mechanism matrix: how the eighteen papers divide the work</span>
+    <span class="i18n-zh">机制对照:19 篇论文的分工图</span>
+    <span class="i18n-en">Mechanism matrix: how the nineteen papers divide the work</span>
   </h2>
   <p class="axis">
-    <span class="i18n-zh">分类只用一个轴——<b>这项工作在「哪一层」把钱省下来</b>:注意力层内部的可见键集合(①–⑨)、模型权重与系统栈(⑩–⑯)、度量而非优化(⑰–⑱)。把「省什么、谁来决定、要不要训练」三件事横向排开,就是下面这张表。</span>
-    <span class="i18n-en">One axis decides the categories — <b>which layer the saving happens in</b>: the visible key set inside the attention layer (①–⑨), the model weights and the system stack (⑩–⑯), or measurement rather than optimization (⑰–⑱). Laying out "what is saved, who decides, does it need training" side by side gives the table below.</span>
+    <span class="i18n-zh">分类只用一个轴——<b>这项工作在「哪一层」把钱省下来</b>:注意力层内部的可见键集合(①–⑨)、模型权重与系统栈(⑩–⑰)、度量而非优化(⑱–⑲)。把「省什么、谁来决定、要不要训练」三件事横向排开,就是下面这张表。</span>
+    <span class="i18n-en">One axis decides the categories — <b>which layer the saving happens in</b>: the visible key set inside the attention layer (①–⑨), the model weights and the system stack (⑩–⑰), or measurement rather than optimization (⑱–⑲). Laying out "what is saved, who decides, does it need training" side by side gives the table below.</span>
   </p>
   <div class="matrix-wrap">
   <table class="matrix">
@@ -326,6 +326,14 @@
       </tr>
       <tr>
         <td class="num">17</td>
+        <td class="pap"><a href="efficient-inference/ainfer-pd/">AInfer-PD</a></td>
+        <td><span class="i18n-zh">agentic rollout 中 decode 被整段 prefill 卡住的时间,以及共享 DeepEP 状态时 D 被迫走 normal path 的通信开销</span><span class="i18n-en">Time decode spends blocked behind a whole prefill in agentic rollouts, plus D's fallback to the normal path when DeepEP state is shared</span></td>
+        <td><span class="i18n-zh"><b>rank 对齐的 segment turnstile</b>在安全通信边界统一冲突 P/D collective 的跨 rank 顺序;<b>相位私有 DeepEP 协议/传输状态</b>让 normal-P 与 low-latency-D 在一个运行时并发</span><span class="i18n-en"><b>A rank-aligned segment turnstile</b> unifies the conflicting P/D collectives' cross-rank order at safe communication boundaries; <b>phase-owned DeepEP state</b> lets normal-P and low-latency-D coexist in one runtime</span></td>
+        <td><span class="i18n-zh">不需要(纯通信协调与状态所有权改造;模型与内核不变)</span><span class="i18n-en">No (pure communication coordination and ownership changes; model and kernels unchanged)</span></td>
+        <td><span class="i18n-zh">单节点 makespan 7.1–22.5%(vs 同引擎)/ 24.8–32.9%(vs SGLang);两节点 18.0–35.3% / 18.3–31.8%;D wait 127.3→17.5 ms;live RL 17.14→14.12 h</span><span class="i18n-en">Single-node makespan 7.1–22.5% (same engine) / 24.8–32.9% (SGLang); two-node 18.0–35.3% / 18.3–31.8%; D wait 127.3→17.5 ms; live RL 17.14→14.12 h</span></td>
+      </tr>
+      <tr>
+        <td class="num">18</td>
         <td class="pap"><a href="benchmarks/mmlongembed/">MMLongEmbed</a></td>
         <td><span class="i18n-zh">—(度量,不优化)</span><span class="i18n-en">— (measures, does not optimize)</span></td>
         <td><span class="i18n-zh">基准构建:4 任务 / 8 数据集 / 8,460 查询 / 11 模型</span><span class="i18n-en">Benchmark construction: 4 tasks / 8 datasets / 8,460 queries / 11 models</span></td>
@@ -333,7 +341,7 @@
         <td><span class="i18n-zh">现役模型靠表面特征匹配"作弊";细粒度保持随长度衰退</span><span class="i18n-en">Current models "cheat" via surface matching; fine-grained retention decays with length</span></td>
       </tr>
       <tr>
-        <td class="num">18</td>
+        <td class="num">19</td>
         <td class="pap"><a href="benchmarks/longharness/">LongHarness Bench</a></td>
         <td><span class="i18n-zh">—(度量,不优化)</span><span class="i18n-en">— (measures, does not optimize)</span></td>
         <td><span class="i18n-zh">基准构建:4 任务 × 5 模型 × 5 配置,同时测准确率与成本</span><span class="i18n-en">Benchmark construction: 4 tasks × 5 models × 5 configurations, measuring accuracy and cost together</span></td>
@@ -547,8 +555,8 @@
     <span class="i18n-en">⚡ Efficient Inference &amp; Deployment</span>
   </h2>
   <p class="axis">
-    <span class="i18n-zh">在模型权重与系统栈上省算力与显存,按「模型 → 权重 → 系统 → 调度 → 全栈协同」排列:<b>整篇模型报告的架构与缓存压缩 → 量化精度与定制内核 → 服务系统与部署形态</b>,再加上扩容架构、流水线动态调度、STAR 以剩余长度预测引导 <b>decode-to-decode 迁移</b>,以及 MiniMax-M4 将 <b>Attention、KV 布局、SSD 与 serving kernel</b> 放进同一个数据流设计。</span>
-    <span class="i18n-en">Saving compute and memory in the weights and the system stack, ordered "model → weights → system → scheduling → full-stack co-design": <b>architecture and cache compression → quantization accuracy and custom kernels → serving systems and deployment shapes</b>, followed by expansion architecture, dynamic pipeline scheduling, STAR's remaining-length-guided <b>decode-to-decode migration</b>, and MiniMax-M4's unified dataflow across <b>attention, KV layout, SSD, and serving kernels</b>.</span>
+    <span class="i18n-zh">在模型权重与系统栈上省算力与显存,按「模型 → 权重 → 系统 → 调度 → 全栈协同 → 原位 P/D 通信协调」排列:<b>整篇模型报告的架构与缓存压缩 → 量化精度与定制内核 → 服务系统与部署形态</b>,再加上扩容架构、流水线动态调度、STAR 以剩余长度预测引导 <b>decode-to-decode 迁移</b>、MiniMax-M4 将 <b>Attention、KV 布局、SSD 与 serving kernel</b> 放进同一个数据流设计,以及 AInfer-PD 用 <b>rank 对齐集合通信顺序 + 相位私有 DeepEP 状态</b>让原位 P/D 复用通信安全。</span>
+    <span class="i18n-en">Saving compute and memory in the weights and the system stack, ordered "model → weights → system → scheduling → full-stack co-design → in-place P/D communication": <b>architecture and cache compression → quantization accuracy and custom kernels → serving systems and deployment shapes</b>, followed by expansion architecture, dynamic pipeline scheduling, STAR's remaining-length-guided <b>decode-to-decode migration</b>, MiniMax-M4's unified dataflow across <b>attention, KV layout, SSD, and serving kernels</b>, and AInfer-PD's <b>rank-aligned collective ordering plus phase-owned DeepEP state</b> for communication-safe in-place P/D multiplexing.</span>
   </p>
   <div class="cards">
 
@@ -692,6 +700,26 @@
       </div>
     </div>
 
+    <div class="pcard">
+      <span class="cat"><span class="i18n-zh">Agentic RL · Distributed MoE · In-place P/D · Collective Ordering · DeepEP</span><span class="i18n-en">Agentic RL · Distributed MoE · In-place P/D · Collective Ordering · DeepEP</span></span>
+      <h3>
+        <a class="i18n-zh" href="efficient-inference/ainfer-pd/">⑰ AInfer-PD<br><span style="font-size:14px; font-weight:600; color:var(--muted)">通信安全的原位 Prefill–Decode 复用</span></a>
+        <a class="i18n-en" href="efficient-inference/ainfer-pd/en.html">⑰ AInfer-PD<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Communication-Safe In-Place P/D Multiplexing</span></a>
+      </h3>
+      <p class="one">
+        <span class="i18n-zh">多轮 agentic RL rollout 会不断把 continuation prefill 混入正在进行的 decode。AInfer-PD 共享权重与 KV，却用 <b>rank 对齐 segment turnstile</b> 拆掉 P/D 交叉集合通信环，再以<b>相位私有 DeepEP 状态</b>让 normal-P 与 low-latency-D 并发。单节点 makespan 较同引擎降 <b>7.1–22.5%</b>、较 SGLang 降 <b>24.8–32.9%</b>；两节点 <b>18.0–35.3% / 18.3–31.8%</b>；D 平均等待 <b>127.3→17.5 ms</b>。代价：两节点 p99 TTFT 升 13.2–37.9%，live RL 为运营证据。</span>
+        <span class="i18n-en">Dependent multi-turn rollouts repeatedly inject continuation prefills alongside active decode. AInfer-PD shares weights and KV while removing the crossed P/D collective-order cycle with a <b>rank-aligned segment turnstile</b>, and lets DeepEP's normal-P and low-latency-D paths coexist through <b>phase-owned mutable state</b>. Single-node makespan falls <b>7.1–22.5%</b> versus the same engine and <b>24.8–32.9%</b> versus SGLang; two-node reductions are <b>18.0–35.3% / 18.3–31.8%</b>; mean D wait drops <b>127.3→17.5 ms</b>. Trade-offs: two-node p99 TTFT rises 13.2–37.9%, and live RL is operational evidence.</span>
+      </p>
+      <div class="meta">
+        <span>v3 2026-11</span><span><span class="i18n-zh">10 图 6 表</span><span class="i18n-en">10 figures · 6 tables</span></span><span>arXiv:<a href="https://arxiv.org/abs/2609.00993">2609.00993</a></span>
+        <span class="i18n-zh">中文精读 + 英文速读</span><span class="i18n-en">ZH deep-read + EN quick-read</span>
+      </div>
+      <div class="go">
+        <a class="i18n-zh" href="efficient-inference/ainfer-pd/">开始阅读 →</a>
+        <a class="i18n-en" href="efficient-inference/ainfer-pd/en.html">Read in English →</a>
+      </div>
+    </div>
+
   </div>
 </section>
 
@@ -710,8 +738,8 @@
     <div class="pcard">
       <span class="cat"><span class="i18n-zh">多模态 · 嵌入模型 · 长上下文</span><span class="i18n-en">Multimodal · Embeddings · Long Context</span></span>
       <h3>
-        <a class="i18n-zh" href="benchmarks/mmlongembed/">⑰ MMLongEmbed<br><span style="font-size:14px; font-weight:600; color:var(--muted)">长上下文场景下的多模态嵌入模型基准</span></a>
-        <a class="i18n-en" href="benchmarks/mmlongembed/en.html">⑰ MMLongEmbed<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Benchmarking Multimodal Embedding Models in Long-Context Scenarios</span></a>
+        <a class="i18n-zh" href="benchmarks/mmlongembed/">⑱ MMLongEmbed<br><span style="font-size:14px; font-weight:600; color:var(--muted)">长上下文场景下的多模态嵌入模型基准</span></a>
+        <a class="i18n-en" href="benchmarks/mmlongembed/en.html">⑱ MMLongEmbed<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Benchmarking Multimodal Embedding Models in Long-Context Scenarios</span></a>
       </h3>
       <p class="one">
         <span class="i18n-zh">首个专门评测多模态嵌入模型长上下文能力的基准:<b>4 个检索任务、8 个数据集、8,460 个查询、11 个模型</b>。核心发现:现役模型靠表面特征匹配"作弊",细粒度信息保持随长度衰退——"窗口大"≠"读得懂"。</span>
@@ -730,8 +758,8 @@
     <div class="pcard">
       <span class="cat"><span class="i18n-zh">Agent Harness · 长上下文推理 · 准确率–成本权衡</span><span class="i18n-en">Agent Harness · Long-Context Reasoning · Accuracy–Cost Trade-offs</span></span>
       <h3>
-        <a class="i18n-zh" href="benchmarks/longharness/">⑱ LongHarness Bench<br><span style="font-size:14px; font-weight:600; color:var(--muted)">压力测试长上下文推理的语言模型 harness</span></a>
-        <a class="i18n-en" href="benchmarks/longharness/en.html">⑱ LongHarness Bench<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Stress-Testing Language Model Harnesses for Long-Context Reasoning</span></a>
+        <a class="i18n-zh" href="benchmarks/longharness/">⑲ LongHarness Bench<br><span style="font-size:14px; font-weight:600; color:var(--muted)">压力测试长上下文推理的语言模型 harness</span></a>
+        <a class="i18n-en" href="benchmarks/longharness/en.html">⑲ LongHarness Bench<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Stress-Testing Language Model Harnesses for Long-Context Reasoning</span></a>
       </h3>
       <p class="one">
         <span class="i18n-zh">第一个把 <b>harness 本身</b>当评测对象的基准:<b>4 个信息密集任务 × 5 模型 × 5 配置</b>,同时测准确率与成本。最好的配置只到 <b>68%</b>;同等准确率成本可差 <b>12.4 倍</b>;「多推理」既不必要也不充分(RLM 92% 要 $7.23,mini-swe-agent 100% 只要 $0.583)。</span>
