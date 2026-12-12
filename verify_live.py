@@ -1,5 +1,6 @@
 """End-to-end live check: every page + every referenced image on GitHub Pages."""
 import re, urllib.request, urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 
 BASE = "https://qqtang-code.github.io/Paper-Reading-Collection"
 PAGES = [
@@ -25,6 +26,8 @@ PAGES = [
     "/attention-kv-cache/prism-attention/en.html",
     "/attention-kv-cache/dosa/",
     "/attention-kv-cache/dosa/en.html",
+    "/attention-kv-cache/msa2/",
+    "/attention-kv-cache/msa2/en.html",
     "/efficient-inference/freetoken/",
     "/efficient-inference/freetoken/en.html",
     "/efficient-inference/reset/",
@@ -42,6 +45,8 @@ PAGES = [
     "/efficient-inference/minimax-m4/en.html",
     "/efficient-inference/ainfer-pd/",
     "/efficient-inference/ainfer-pd/en.html",
+    "/efficient-inference/mflashkv/",
+    "/efficient-inference/mflashkv/en.html",
     "/benchmarks/mmlongembed/",
     "/benchmarks/mmlongembed/en.html",
     "/benchmarks/longharness/",
@@ -72,15 +77,11 @@ def get(url, tries=3):
             last = e
     raise last
 
-total, fail = 0, 0
-for p in PAGES:
+def check_page(p):
     url = BASE + urllib.parse.quote(p)
     code, body = get(url)
-    total += 1
     if code != 200:
-        fail += 1
-        print(f"!! PAGE {code} {p}")
-        continue
+        return 1, 1, f"!! PAGE {code} {p}"
     imgs = sorted(set(re.findall(r'src="(figs/[^"]+)"', body.decode("utf-8", "ignore"))))
     d = p.rsplit("/", 1)[0] + "/" if p.endswith(".html") else p
     bad = []
@@ -91,11 +92,18 @@ for p in PAGES:
             icode = e.code
         if icode != 200:
             bad.append((im, icode))
-        total += 1
-        fail += len(bad)
-    print(f"OK  {code} {p:70s} imgs={len(imgs)} bad={len(bad)}")
-    for im, ic in bad:
-        print(f"    !! {im} -> {ic}")
+    report = [f"OK  {code} {p:70s} imgs={len(imgs)} bad={len(bad)}"]
+    report.extend(f"    !! {im} -> {ic}" for im, ic in bad)
+    return 1 + len(imgs), len(bad), "\n".join(report)
+
+
+# Check all pages and their images, including the shared assets of both editions.
+total, fail = 0, 0
+with ThreadPoolExecutor(max_workers=12) as pool:
+    for count, failures, report in pool.map(check_page, PAGES):
+        print(report)
+        total += count
+        fail += failures
 
 for p in REDIRECTS:
     url = BASE + urllib.parse.quote(p)

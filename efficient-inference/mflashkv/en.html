@@ -1,0 +1,846 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MFlashKV · Giving remote SSDs a full layer to fetch KV | Paper Reading</title>
+<meta name="description" content="An indexer commits to blocks two layers early. Can the last missing page reach the GPU before attention starts?">
+<meta name="keywords" content="MFlashKV, MiniMax-M4, 2-layer lookahead, Exact LRU, RDMA, NVMe">
+<meta property="og:type" content="article">
+<meta property="og:title" content="MFlashKV · Giving remote SSDs a full layer to fetch KV | Paper Reading">
+<meta property="og:description" content="An indexer commits to blocks two layers early. Can the last missing page reach the GPU before attention starts?">
+<meta property="og:url" content="https://qqtang-code.github.io/Paper-Reading-Collection/efficient-inference/mflashkv/en.html">
+<meta property="og:image" content="https://qqtang-code.github.io/Paper-Reading-Collection/efficient-inference/mflashkv/figs/fig1.png">
+<meta name="theme-color" content="#163665">
+<link rel="canonical" href="https://qqtang-code.github.io/Paper-Reading-Collection/efficient-inference/mflashkv/en.html">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css" integrity="sha384-5TcZemv2l/9On385z///+d7MSYlvIEw9FuZTIdZ14vJLqWphw7e7ZPuOiCHJcFCP" crossorigin="anonymous">
+<style>
+  /* ===== 图文配合精读页样式(paper-reading-html skill v2)===== */
+  :root{
+    --bg:#f6f8fb; --card:#ffffff; --ink:#1b2432; --muted:#5c6675;
+    --accent:#2f5bd9; --accent-soft:#e8edfb; --teal:#0d8a6d; --teal-soft:#e3f4ee;
+    --border:#dde3ec; --th-bg:#eef1f7; --code-bg:#f3f5f9;
+    --topbar-bg:rgba(255,255,255,.85); --shadow:0 2px 14px rgba(16,30,60,.10);
+    --hl-yellow:#fff3bf;
+  }
+  html[data-theme="dark"]{
+    --bg:#0f1420; --card:#171e2d; --ink:#e8ecf4; --muted:#9aa6ba;
+    --accent:#6e95f5; --accent-soft:#1d2a47; --teal:#3dd6ae; --teal-soft:#0f2e26;
+    --border:#26314a; --th-bg:#1c2436; --code-bg:#131a29;
+    --topbar-bg:rgba(15,20,32,.88); --shadow:0 2px 14px rgba(0,0,0,.45);
+    --hl-yellow:#4a3a10;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0; padding:0; background:var(--bg); color:var(--ink);
+       font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+       line-height:1.85; font-size:16px; transition:background .25s ease,color .25s ease}
+  .wrap{max-width:1180px; margin:0 auto; padding:0 28px}
+
+  /* 顶部常驻导航 */
+  .topbar{position:sticky; top:0; z-index:60; background:var(--topbar-bg);
+          backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+          border-bottom:1px solid var(--border); transition:background .25s ease}
+  /* 阅读进度条:贴在顶栏底边,纯 CSS transform 驱动 */
+  .topbar .progress{position:absolute; left:0; bottom:-1px; height:2px; width:100%;
+                    background:var(--accent); transform:scaleX(0); transform-origin:0 50%;
+                    opacity:.9; pointer-events:none}
+  @media print{.topbar .progress{display:none!important}}
+  .topbar .inner{max-width:1180px; margin:0 auto; padding:10px 28px; display:flex; align-items:center; gap:14px}
+  .topbar .brand{font-weight:800; font-size:15px; color:var(--ink); text-decoration:none; white-space:nowrap}
+  .topbar .brand span{color:var(--accent)}
+  .topbar .links{display:flex; gap:14px; margin-left:auto; align-items:center}
+  .topbar a.jump{font-size:13px; color:var(--muted); text-decoration:none; white-space:nowrap}
+  .topbar a.jump:hover{color:var(--accent)}
+  .theme-toggle{border:1px solid var(--border); background:var(--card); color:var(--ink);
+                border-radius:8px; padding:4px 10px; font-size:12.5px; cursor:pointer}
+  .theme-toggle:hover{border-color:var(--accent)}
+  /* 窄屏:桌面章节链接隐藏,改用可横向滚动的章节条(不占高度、无需 JS 抽屉) */
+  .topbar .linkbar{display:none}
+  @media (max-width:860px){
+    .topbar a.jump{display:none}
+    .topbar .inner{flex-wrap:wrap; gap:8px 10px; padding:9px 18px 8px}
+    .topbar .links{gap:8px}
+    .topbar .linkbar{display:flex; order:3; width:100%; gap:8px; overflow-x:auto;
+                     scrollbar-width:none; -ms-overflow-style:none; padding:2px 0 3px;
+                     margin:0; -webkit-overflow-scrolling:touch}
+    .topbar .linkbar::-webkit-scrollbar{display:none}
+    .topbar .linkbar a{flex:0 0 auto; font-size:12.5px; color:var(--muted); text-decoration:none;
+                       white-space:nowrap; padding:4px 11px; border:1px solid var(--border);
+                       border-radius:999px; background:var(--card)}
+    .topbar .linkbar a:hover,.topbar .linkbar a:focus-visible{color:var(--accent); border-color:var(--accent)}
+  }
+  @media print{.topbar .linkbar{display:none!important}}
+
+  header.hero{background:linear-gradient(135deg,#1f2c52 0%,#2f5bd9 60%,#3f7de0 100%);
+              color:#fff; padding:60px 0 52px; margin:0}
+  header.hero .kicker{font-size:13px; letter-spacing:.18em; text-transform:uppercase; opacity:.85; font-weight:600}
+  header.hero h1{font-size:33px; line-height:1.35; margin:14px 0 10px; font-weight:800}
+  header.hero .subtitle{font-size:17px; opacity:.92; max-width:900px}
+  header.hero .meta{margin-top:22px; font-size:13.5px; opacity:.9; display:flex; flex-wrap:wrap; gap:8px 22px}
+  header.hero .meta a{color:#cfe0ff; text-decoration:none}
+  .pill{display:inline-block; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.28);
+        padding:2px 12px; border-radius:999px; font-size:12.5px; margin:0 6px 6px 0}
+
+  .toc{background:var(--card); border:1px solid var(--border); border-radius:12px;
+       padding:22px 28px; margin:36px auto; max-width:900px}
+  .toc ol{margin:0; padding-left:22px; columns:2; column-gap:40px}
+  .toc li{margin:4px 0; font-size:14.5px}
+  .toc a{color:var(--accent); text-decoration:none}
+
+  section{margin:56px 0}
+  h2.sec{font-size:26px; font-weight:800; margin:0 0 6px; padding-bottom:10px; border-bottom:3px solid var(--accent); display:inline-block}
+  .sec-no{font-size:13px; color:var(--accent); font-weight:700; letter-spacing:.14em; text-transform:uppercase; margin-bottom:4px}
+  h3{font-size:19px; margin:32px 0 10px; font-weight:700}
+  h4{font-size:16.5px; margin:22px 0 8px; font-weight:700}
+  p{margin:10px 0}
+  .lead{font-size:17px; color:#38404f}
+  html[data-theme="dark"] .lead{color:#c6cedd}
+  strong{font-weight:700}
+  .muted{color:var(--muted)}
+
+  /* 术语缩略词 */
+  abbr[title]{text-decoration:underline dotted; cursor:help; text-decoration-color:var(--accent)}
+
+  .note{background:var(--accent-soft); border-left:4px solid var(--accent);
+        border-radius:0 10px 10px 0; padding:13px 20px; margin:16px 0; font-size:15px}
+  .takeaway{background:var(--teal-soft); border-left:4px solid var(--teal);
+            border-radius:0 10px 10px 0; padding:13px 20px; margin:16px 0; font-size:15px}
+  .kv{display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:14px; margin:18px 0}
+  .kv .item{background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px 18px}
+  .kv .k{font-size:12.5px; color:var(--muted); font-weight:600; letter-spacing:.04em}
+  .kv .v{font-size:16.5px; font-weight:700; margin-top:2px}
+  .kv .v small{font-weight:400; color:var(--muted); font-size:12.5px; display:block}
+
+    /* 公式:KaTeX 渲染(display 用 $$…$$,内联用反斜线括号;避免 Unicode 组合字符) */
+  .math{background:var(--code-bg); border:1px solid var(--border); border-radius:10px;
+        padding:14px 22px; margin:14px auto; max-width:820px; text-align:center;
+        overflow-x:auto}
+  .math .katex-display{margin:0}
+  .math>.katex{font-size:1.06rem}
+  p .katex, li .katex{font-size:1em}
+
+  /* 图片:等比缩放,绝不裁剪;点击看原图 */
+  figure.fig{margin:20px 0 8px; padding:0}
+  figure.fig img{display:block; margin:0 auto; max-width:100%; height:auto;
+                 border:1px solid var(--border); border-radius:8px; background:#fff; cursor:zoom-in}
+  figure.fig figcaption{margin:0; padding:9px 2px 0; border-top:1px solid var(--border);
+                        font-size:13px; line-height:1.72; color:var(--muted)}
+  figure.fig figcaption b{color:var(--ink); font-weight:600}
+  /* 中文解读是图注主体:给足字号与对比度,英文原句降为次要信息 */
+  figure.fig figcaption .zh{display:block; margin-top:5px; color:#333c4b; font-size:14px}
+  html[data-theme="dark"] figure.fig figcaption .zh{color:#cdd5e3}
+  figure.fig figcaption .pgref{display:block; margin-top:6px; font-size:11.5px; color:var(--muted); opacity:.8}
+  .zoom-hint{font-size:12px; color:var(--muted); text-align:center; margin:4px 0 0; opacity:.85}
+
+  /* lightbox 全图查看 */
+  .lightbox{position:fixed; inset:0; z-index:200; background:rgba(5,10,23,.92);
+            display:none; align-items:center; justify-content:center; flex-direction:column; padding:20px}
+  .lightbox.open{display:flex}
+  .lightbox img{max-width:96vw; max-height:86vh; object-fit:contain; border-radius:6px; background:#fff}
+  .lightbox .lb-cap{color:#dfe6f5; font-size:13.5px; margin-top:14px; max-width:900px; text-align:center}
+  .lightbox .lb-close{position:absolute; top:18px; right:28px; color:#fff; font-size:34px; line-height:1;
+                      cursor:pointer; opacity:.8; background:none; border:none}
+  .lightbox .lb-close:hover{opacity:1}
+
+  table.data{border-collapse:collapse; margin:0 auto; font-size:13.5px; line-height:1.5; background:var(--card)}
+  table.data caption{caption-side:top; text-align:left; font-weight:700; font-size:14px; padding:10px 4px; color:var(--ink)}
+  table.data th{background:var(--th-bg); border:1px solid var(--border); padding:7px 11px; font-weight:700; white-space:nowrap}
+  table.data td{border:1px solid var(--border); padding:6px 11px; text-align:center; white-space:nowrap}
+  table.data td:first-child, table.data th:first-child{text-align:left}
+  table.data.wrap td{white-space:normal; text-align:left; vertical-align:top}
+  table.data.wrap th{white-space:normal}
+  table.data.wrap td:first-child{font-weight:600}
+  table.data tr.hl td{background:#eef3ff; font-weight:700}
+  html[data-theme="dark"] table.data tr.hl td{background:#23304f}
+  table.data tbody tr:nth-child(even):not(.hl) td{background:#fafbfd}
+  html[data-theme="dark"] table.data tbody tr:nth-child(even):not(.hl) td{background:#141b29}
+  .tbl-wrap{overflow-x:auto; margin:14px 0; border-radius:10px}
+  .tbl-wrap .data{border:1px solid var(--border)}
+  .tbl-note{font-size:13.5px; color:var(--muted); margin:8px 0 14px; text-align:center}
+
+  ul.tight{margin:8px 0; padding-left:22px}
+  ul.tight li{margin:5px 0}
+
+  .back-top{position:fixed; right:26px; bottom:30px; z-index:90; width:44px; height:44px; border-radius:50%;
+            background:var(--accent); color:#fff; border:none; font-size:20px; cursor:pointer;
+            box-shadow:var(--shadow); display:none}
+  .back-top.show{display:block}
+  .back-top:hover{filter:brightness(1.1)}
+
+  footer{margin-top:70px; padding:34px 0 50px; border-top:1px solid var(--border);
+         color:var(--muted); font-size:13.5px; text-align:center}
+
+  /* 打印 */
+  @media print{
+    .topbar,.back-top,.theme-toggle,.lightbox{display:none!important}
+    body{background:#fff; color:#000}
+    figure.fig{break-inside:avoid}
+    .tbl-wrap{break-inside:avoid}
+    a{color:#000; text-decoration:none}
+  }
+  @media (max-width:760px){
+    body{font-size:15px}
+    header.hero h1{font-size:25px}
+    .toc ol{columns:1}
+    .math{font-size:14px}
+  }
+  :root{--bg:#fbfcff;--ink:#172744;--muted:#536481;--teal:#096c61;--border:#d9e1ed}
+  .wrap{max-width:986px} main.wrap{max-width:950px}
+  .topbar .inner{max-width:1160px}
+  .topbar .brand span{font-weight:500;margin-left:6px}
+  .topbar .jump[aria-current]{font-weight:650;color:var(--accent)}
+  a{color:var(--accent);text-underline-offset:.18em}
+  a:hover{text-decoration:underline}
+  .lang-toggle,.theme-toggle{border:1px solid var(--border);background:var(--card);color:var(--ink);min-height:32px;line-height:22px;border-radius:7px;padding:4px 10px;font-size:13px;cursor:pointer;text-decoration:none;font-weight:650;white-space:nowrap}
+  .theme-toggle{font-size:20px;min-width:35px;padding:3px 6px}
+  .lang-toggle:hover,.theme-toggle:hover{border-color:var(--accent);color:var(--accent)}
+  header.hero{background:linear-gradient(110deg,#122443 0%,#193660 58%,#204a82);padding:43px 0 36px}
+  header.hero.system{background:linear-gradient(110deg,#0c2439,#10394d 58%,#155269)}
+  header.hero .kicker{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;font-size:12px;color:#ddebff;letter-spacing:.11em;opacity:1}
+  header.hero .kicker a{color:inherit;text-decoration:none}
+  header.hero h1{font-size:clamp(32px,4.2vw,49px);letter-spacing:-.03em;line-height:1.21;margin:28px 0 14px;text-wrap:balance}
+  header.hero h1 small{display:block;font-size:.63em;letter-spacing:-.016em;margin-top:9px;font-weight:600}
+  header.hero .subtitle{font-size:17px;max-width:780px;line-height:1.72}
+  header.hero .meta{display:block;opacity:1;color:#dbeaff;line-height:1.55;font-size:14px;border-top:1px solid #ffffff35;padding-top:17px;margin-top:21px}
+  header.hero .meta a{font-weight:650;color:white;text-underline-offset:3px}
+  header.hero .meta .paper{font-size:15px;display:block;margin-bottom:6px}
+  .topics{margin-top:18px}.pill{color:#edf5ff;background:#ffffff0c}
+  .toc{margin:30px auto 42px;padding:22px 26px}
+  .toc h2{font-size:17px;margin:0 0 9px}
+  .toc ol{list-style:none;padding:0;counter-reset:toc}
+  .toc li{break-inside:avoid;counter-increment:toc;margin:0;padding:4px 0 4px 31px;line-height:1.55;position:relative}
+  .toc li::before{content:counter(toc,decimal-leading-zero);position:absolute;left:0;color:var(--muted);font:12px/1.9 ui-monospace,monospace}
+  .toc a:hover,.meta a:hover,.kicker a:hover{text-decoration:underline}
+  section,figure.fig{scroll-margin-top:78px}
+  section{margin:52px 0 72px}
+  h2.sec{display:block;line-height:1.38;letter-spacing:-.018em;border:0;padding:0 0 5px;margin:0 0 10px;text-wrap:balance}
+  .sec-no{margin-bottom:6px}
+  h3{line-height:1.48;margin:32px 0 10px}
+  p{margin:13px 0}
+  section p,section li,section .note,section .takeaway,figcaption{overflow-wrap:anywhere}
+  .kv{grid-template-columns:repeat(3,1fr);gap:12px}
+  .kv .item{background:var(--card);border-radius:9px;padding:16px 18px}
+  .kv .v{color:var(--accent);font-size:24px;line-height:1.4;letter-spacing:-.02em}
+  .kv .v small{margin-top:6px;letter-spacing:0;font-size:13px}
+  .note,.takeaway{border-left-width:3px;font-size:15.5px}
+  figure.fig{margin:26px auto 19px;max-width:100%}
+  .tbl-wrap:has(figure){overflow:visible;margin:0}
+  .tbl-wrap figure.fig{margin-top:24px}
+  figure.fig img{border-radius:5px}
+  figure.fig figcaption{margin-top:10px;line-height:1.55;font-size:13px}
+  figure.fig figcaption .zh,figure.fig figcaption .ex,html[data-theme="dark"] figure.fig figcaption .zh{display:block;margin-top:7px;font-size:14.5px;line-height:1.7;color:var(--ink)}
+  figure.fig figcaption .pgref{font-size:12px;opacity:1}
+  .katex{font-size:1.03em}
+  .math{padding:17px 12px}
+  .math .katex-display{font-size:1.11em}
+  .math .katex-display>.katex{display:inline-block;min-width:100%;text-align:center}
+  table.data.wrap{width:100%;max-width:100%;padding:0;font-size:14px;line-height:1.65}
+  table.data.wrap td,table.data.wrap th{text-align:left;padding:10px 13px;overflow-wrap:anywhere}
+  table.data.wrap th{vertical-align:middle}
+  .trial{border:1px solid var(--border);border-radius:10px;background:var(--card);padding:17px 22px;margin:24px auto}
+  .trial h3{font-size:17px;margin:0 0 11px}
+  .trial button{border:1px solid var(--border);background:var(--bg);min-height:36px;padding:5px 14px;font-size:14px;font-weight:650;color:var(--ink);cursor:pointer;border-radius:6px}
+  .trial button[aria-pressed="true"]{background:var(--accent);border-color:transparent;color:#fff}
+  html[data-theme="dark"] .trial button[aria-pressed="true"]{color:#0e1527}
+  .choices{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:11px 0}
+  .result{border-top:1px solid var(--border);margin-top:15px;padding-top:10px;line-height:1.7;font-size:15px}
+  .result p{margin:6px 0}.result b{color:var(--teal)}
+  .trial .tokens{font-family:ui-monospace,monospace;font-size:16px;word-spacing:0.4em}
+  .result .line{display:flex;gap:6px 24px;align-items:baseline;flex-wrap:wrap;margin-bottom:9px}
+  .line strong{font-size:18px}.trial .muted{font-size:13px}
+  .peer{margin:18px 0;border-top:1px solid var(--border);padding-top:13px;font-size:15px}
+  #lightbox .lb-cap{line-height:1.55;max-height:18vh;overflow:auto}
+  #lightbox img{max-height:72vh;cursor:zoom-in}
+  #lightbox .lb-close{background:#0f192c;border-radius:50%;width:42px;height:42px;z-index:2;top:14px;right:14px}
+  #lightbox.full{display:block;overflow:auto;padding:0}
+  #lightbox.full img{max-width:none;max-height:none;cursor:zoom-out;margin:auto}
+  #lightbox.full .lb-close{position:fixed}
+  #lightbox.full .lb-cap{display:none}
+  .back-top{right:14px;bottom:18px}
+  @media(max-width:1030px){
+    .topbar .inner{gap:8px 10px;padding:9px 18px 8px;flex-wrap:wrap}
+    .topbar .links{gap:8px}
+    .topbar a.jump{display:none}
+    .topbar .linkbar{position:relative;display:flex;order:3;width:100%;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 0 3px}
+    .topbar .linkbar a{flex:0 0 auto;font-size:12.5px;color:var(--muted);text-decoration:none;white-space:nowrap;padding:3px 11px;border:1px solid var(--border);border-radius:999px;background:var(--card)}
+    section,figure.fig{scroll-margin-top:110px}
+  }
+  @media(max-width:690px){
+    .wrap{padding:0 18px}
+    .topbar .inner{padding:8px 12px 5px}
+    .topbar .brand{font-size:14px}
+    header.hero{padding:27px 0 22px}header.hero .kicker{font-size:10px;gap:4px;letter-spacing:.06em}
+    header.hero h1{margin:18px 0 12px}header.hero h1 small{font-size:22px;line-height:1.4}
+    header.hero .meta,header.hero .meta .paper{font-size:13px}
+    header.hero .subtitle{font-size:15px}
+    .toc{margin-top:20px;padding:17px 18px}.toc li{font-size:14px}
+    section{margin:40px 0}h2.sec{font-size:23px}h3{font-size:18px}
+    .kv{grid-template-columns:1fr;gap:7px}
+    .kv .item{padding:9px 13px;display:flex;align-items:center;justify-content:space-between;gap:6px}
+    .kv .v{font-size:18px;text-align:right}.kv .v small{font-size:12px;margin-top:2px}
+    .note,.takeaway,.trial{padding:12px 14px;font-size:14.5px}
+    .trial button{padding:4px 10px} .choices{gap:5px}
+    .math{font-size:13px}
+    table.data.wrap{font-size:12.5px;table-layout:fixed}
+    table.data.wrap :is(td,th){padding:7px 5px}
+    table.data.wrap :is(td,th):first-child{width:24%}
+    table.data.wrap :is(td,th):nth-child(2){width:32%}
+    .back-top{width:35px;height:35px}
+  }
+  @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}body{transition:none}}
+  @media print{
+    :root,html[data-theme="dark"]{--ink:#000;--muted:#334;--card:white;--bg:#fff;--border:#ccc;--accent:#143d8f;--teal:#063e33;--accent-soft:#f3f7fc;--teal-soft:#f4f8f8;--th-bg:#eee;--code-bg:#f6f7f9}
+    header.hero,header.hero.system,header.hero *{color:#000!important;background:white!important}
+    header.hero{padding:0}header.hero h1{font-size:27px}
+    .lang-toggle,.zoom-hint,.choices,.back-top,.topbar,.lightbox{display:none!important}
+    .trial [hidden]{display:block}
+    .trial{break-inside:avoid}
+    table.data tbody tr:nth-child(even) td{background:white!important}
+    h2,h3,.sec-no{break-after:avoid}
+    section{margin:28px 0} body{font-size:11pt}
+    .wrap{padding:0}
+    .math{font-size:10pt;overflow:visible}
+    figure.fig img{max-height:55vh;object-fit:contain}
+  }
+</style>
+</head>
+<body id="top">
+<nav class="topbar">
+  <div class="inner">
+    <a class="brand" href="#top">MFlashKV<span>Deep read</span></a>
+    <div class="links">
+      <a class="jump" href="#s1">Overview</a>
+      <a class="jump" href="#s2">Bottlenecks</a>
+      <a class="jump" href="#s3">Lookahead</a>
+      <a class="jump" href="#s4">Cache</a>
+      <a class="jump" href="#s5">I/O</a>
+      <a class="jump" href="#s6">Serving</a>
+      <a class="jump" href="#s7">Quality</a>
+      <a class="jump" href="#s8">Limits</a>
+      <a class="jump" href="#s9">Glossary</a>
+      <a class="lang-toggle" href="index.html" title="阅读中文版" onclick="try{localStorage.setItem('pr-lang','zh')}catch(e){}">中文</a>
+      <button class="theme-toggle" aria-label="Toggle color theme" title="Toggle color theme">◐</button>
+    </div>
+    <div class="linkbar" aria-label="Sections">
+      <a href="#s1">Overview</a>
+      <a href="#s2">Bottlenecks</a>
+      <a href="#s3">Lookahead</a>
+      <a href="#s4">Cache</a>
+      <a href="#s5">I/O</a>
+      <a href="#s6">Serving</a>
+      <a href="#s7">Quality</a>
+      <a href="#s8">Limits</a>
+      <a href="#s9">Glossary</a>
+    </div>
+  </div>
+  <div class="progress" id="readProgress" aria-hidden="true"></div>
+</nav>
+<header class="hero system">
+  <div class="wrap">
+    <div class="kicker"><a href="../../index.html">← Paper Reading Collection</a><span>MiniMax-M4　/　Serving　·　35 pages</span></div>
+    <h1>MFlashKV<small>Giving remote SSDs a full layer to fetch KV</small></h1>
+    <div class="subtitle">An indexer commits to blocks two layers early. Can the last missing page reach the GPU before attention starts?</div>
+    <div class="topics"><span class="pill">2-layer lookahead</span><span class="pill">Exact LRU</span><span class="pill">RDMA</span><span class="pill">NVMe</span></div>
+    <div class="meta">
+    <a class="paper" href="https://github.com/MiniMax-AI/MFlashKV/blob/main/docs/MFlashKV-MiniMax.pdf" lang="en" target="_blank" rel="noopener">MFlashKV: LLM Model and Storage Infrastructure Co-Design for High-Performance Sparse Attention Serving ↗</a>
+    <span>Weiqi Xu, Weiwei Chen, Xunhao Lai et al.　·　MiniMax　·　2026.12　·　<a href="https://github.com/MiniMax-AI/MFlashKV/blob/main/docs/MFlashKV-MiniMax.pdf">PDF</a>　·　<a href="https://github.com/MiniMax-AI/MFlashKV">GitHub</a></span>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+<nav class="toc" aria-label="Contents">
+<h2>Contents</h2>
+<ol><li><a href="#s1">How can SSDs keep up with decoding?</a></li>
+<li><a href="#s2">Why keep the full history for just 128 blocks?</a></li>
+<li><a href="#s3">Following layer 10 from selection to delivery</a></li>
+<li><a href="#s4">Turning a thousand selections into a small miss batch</a></li>
+<li><a href="#s5">Release the GPU between submission and completion</a></li>
+<li><a href="#s6">When does capacity translate into throughput?</a></li>
+<li><a href="#s7">How much adaptation does an early decision need?</a></li>
+<li><a href="#s8">Before moving this design to another cluster</a></li>
+<li><a href="#s9">Glossary</a></li></ol>
+</nav>
+<section id="s1">
+<div class="sec-no">01 · Overview</div>
+<h2 class="sec">How can SSDs keep up with decoding?</h2>
+<p class="lead">Suppose layer 10 needs code seen much earlier. Learning its address at layer 10 would expose the full read delay. MFlashKV changes when the model decides. The indexer commits to layer 10’s list during layer 8’s expert computation, leaving layer 9 to fetch missing pages.</p><div class="kv">
+<div class="item"><div class="k">Per distinct miss</div><div class="v">4 KiB<small>16 tokens aligned to one page</small></div></div>
+<div class="item"><div class="k">Output throughput</div><div class="v">1.5–1.8×<small>DeepSWE replay vs. Janus</small></div></div>
+<div class="item"><div class="k">Median TPOT reduction</div><div class="v">48–52%<small>Same adapted model vs. Janus</small></div></div>
+</div>
+<p>Two controls explain the results. <a href="#fig15">Figure 15 fixes the block IDs</a> and varies the schedule to isolate prefetching. <a href="#table3">Table 3 fixes the latency objective</a> and allows different loads to expose the value of additional capacity.</p>
+<figure class="fig" id="fig1">
+<img src="figs/fig1.png" alt="Figure 1 · The horizontal axis changes both storage medium and available capacity. The upper right is a design goal. Figure 13 measures the gap under a specific workload.">
+<figcaption>
+<b>Figure 1:</b> <span lang="en">Comparison of different sparse attention serving designs in terms of per-token speed and KV storage capacity. MFlashKV co-designs the model and storage hierarchy to accommodate PB-scale KV histories on a disaggregated SSD pool while serving multi-turn agents at HBM-level speed.</span>
+<span class="ex">The horizontal axis changes both storage medium and available capacity. The upper right is a design goal. Figure 13 measures the gap under a specific workload.</span>
+<span class="pgref">Report p.1</span>
+</figcaption>
+</figure>
+<p class="zoom-hint">Select an exhibit to enlarge it. Select it again for native resolution. Press Esc or × to close.</p>
+<div class="note"><b>Reading conventions</b>　Numbers come from the report. [Organized] groups source material. [Estimated] and [Derived] mark calculations in these notes. Page references point to the PDF. Supplementary evidence appears next to the claim it tests.</div>
+<p class="peer">Read <a href="../../attention-kv-cache/msa2/en.html#s4">the MSA2 lookahead ablation</a> for the early decision and <a href="../../attention-kv-cache/msa2/en.html#s5">the pooling derivation</a> for the shorter scan.</p>
+</section>
+<section id="s2">
+<div class="sec-no">02 · Bottlenecks</div>
+<h2 class="sec">Why keep the full history for just 128 blocks?</h2>
+<p>Consider a coding agent that opens a file, spends dozens of tool calls chasing a bug, then needs the original function again. Sparse attention bounds the <strong>amount read per query</strong>. A block left out today can still matter tomorrow. Eviction from every storage tier would rule out selecting it again.</p>
+<p>The median DeepSWE session holds 5.48 GB of KV. Using Little’s law, the paper estimates 1,700–4,000 retained sessions on a two-node serving unit, requiring 9.4–21.9 TB, or 2.4–5.5 times its 4 TB of host memory (p.6). A session waiting on a tool still occupies space while contributing no decode throughput. This is the limit faced by DRAM-backed designs such as HiSparse (Xie et al., 2026a) and ECHO (Liu et al., 2026a).</p>
+<h3>Why does a predicted address require another pass?</h3>
+<p>Janus (He et al., 2026) preserves the original model. The next layer’s indexer takes an earlier state to predict block IDs and start prefetching. Once the target layer has its own input, its indexer runs again. The set difference tells the runtime which additional blocks to fetch.</p>
+<figure class="fig" id="fig2">
+<img src="figs/fig2.png" alt="Figure 2 · Follow b4. Unused prefetches cost bandwidth, while a missing b4 stalls the whole layer. Even perfect prediction still incurs the second index pass.">
+<figcaption>
+<b>Figure 2:</b> <span lang="en">SSD offloading for sparse attention with a fixed model, as in Janus (He et al., 2026) (steady state, prediction distance \(d\) = 1). Every layer \(\ell\) applies layer \(\ell\) + 1’s indexer to its hidden state to predict that layer’s read set, and the predicted KV blocks are prefetched while computation proceeds. Each layer then recomputes its own exact Top-\(k\) and must fix up the blocks the prediction missed before attention.</span>
+<span class="ex">Follow b4. Unused prefetches cost bandwidth, while a missing b4 stalls the whole layer. Even perfect prediction still incurs the second index pass.</span>
+<span class="pgref">Report p.5</span>
+</figcaption>
+</figure>
+<h3>Three quantities determine whether prefetching works</h3>
+<p><strong>How long until the last page arrives?</strong> Independent reads can overlap, but submitting them costs work. With eight local drives, fio and interrupt coalescing reach about 20.6 MIOPS at four jobs per drive. Doubling the job count raises CPU use from 27.8 to 42.4 equivalent cores with no throughput gain.</p>
+<figure class="fig" id="fig3">
+<img src="figs/fig3.png" alt="Figure 3 · Read the line against the bars. GPU-issued random reads reach 28.2 MIOPS with one job per drive. The sequential line counts each 128 KiB read as 32 blocks.">
+<figcaption>
+<b>Figure 3:</b> <span lang="en">Local reads at queue depth 128 per job. (a) 1–8 SSDs at four jobs per SSD. (b) 1–8 jobs per SSD on eight SSDs. Lines show 4 KiB-equivalent MIOPS, counting each 128 KiB read as 32 blocks. Bars in (b) show equivalent fio worker cores for 4 KiB random reads with interrupt coalescing.</span>
+<span class="ex">Read the line against the bars. GPU-issued random reads reach 28.2 MIOPS with one job per drive. The sequential line counts each 128 KiB read as 32 blocks.</span>
+<span class="pgref">Report p.7</span>
+</figcaption>
+</figure>
+<p>Across nodes, network round trips add another cost. Table 1 times the entire batch. Serial latency, batch latency and amortized cost answer different questions.</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table1">
+<img src="figs/table1.png" alt="Table 1 · A single read rises from 32.3 μs locally to 65.6 μs remotely at P50. Sixteen serial completions take 802.1 μs. A remote batch of 64 finishes in 137.0 μs.">
+<figcaption>
+<b>Table 1:</b> <span lang="en">Latency of 4 KiB reads, in μs. Each remote fetch uses one SSD. Multi-block entries measure the time to complete the entire batch.</span>
+<span class="ex">A single read rises from 32.3 μs locally to 65.6 μs remotely at P50. Sixteen serial completions take 802.1 μs. A remote batch of 64 finishes in 137.0 μs.</span>
+<span class="pgref">Report p.7</span>
+</figcaption>
+</figure>
+</div>
+<p>[Estimated] Dividing 137.0 by 64 gives about 2.14 μs per block. Attention must still budget 137.0 μs for the batch. The serial alternative consumes nearly all of the example 812 μs layer.</p>
+<p><strong>When are the addresses known?</strong> Main attention reads a bounded set, yet the indexer scans the history. At batch 64, going from 64K to 1M raises its share of layer time from 14% to 56%. The denominator includes indexing, sparse attention and MoE only.</p>
+<figure class="fig" id="fig4">
+<img src="figs/fig4.png" alt="Figure 4 · The right panel fixes the main KV cache at 16K tokens. Unpooled FP4 index keys grow from 53% to 95% of the footprint, reaching 4.78 GiB per request at 1M.">
+<figcaption>
+<b>Figure 4:</b> <span lang="en">Indexer compute and memory bottlenecks on MiniMax-M4. (a) Indexer share of per-layer decode time (indexer divided by indexer, sparse attention, and MoE; SSD I/O excluded) across batch sizes and history lengths. (b) Per-request HBM KV footprint across history lengths when offloading main KV with a 16K-token HBM cache and keeping FP4 index keys resident.</span>
+<span class="ex">The right panel fixes the main KV cache at 16K tokens. Unpooled FP4 index keys grow from 53% to 95% of the footprint, reaching 4.78 GiB per request at 1M.</span>
+<span class="pgref">Report p.8</span>
+</figcaption>
+</figure>
+<p><strong>How early can selection move?</strong> 1-A taps the previous layer before attention. 2-M taps two layers back before MoE. 2-A moves to before attention in that earlier layer. Figure 5 weights layers equally on the left and consumes the early selections directly on the right, with no adaptation.</p>
+<figure class="fig" id="fig5">
+<img src="figs/fig5.png" alt="Figure 5 · Median omissions are 12.4%, 16.0% and 18.0%. With 2-M and no correction, RULER-32K multi-key retrieval falls from 81.8% to 70.2%.">
+<figcaption>
+<b>Figure 5:</b> <span lang="en">Training-free lookahead. (a) CDF of selection omission rates across layers 2–67, with equal weight per layer; the omission rate is one minus the Top-\(k\) overlap with the target layer’s own selection. (b) RULER-32K MK accuracy when attention consumes the early selection without correction or retraining. None: layer-local baseline; 1-A: pre-attention state of layer \(\ell\) − 1; 2-M and 2-A: pre-MoE and pre-attention states of layer \(\ell\) − 2.</span>
+<span class="ex">Median omissions are 12.4%, 16.0% and 18.0%. With 2-M and no correction, RULER-32K multi-key retrieval falls from 81.8% to 70.2%.</span>
+<span class="pgref">Report p.9</span>
+</figcaption>
+</figure>
+<div class="takeaway">Prefetching requires early addresses, a short scan and an on-time final page. Figure 5 explains the extra requirement for removing the corrective pass. The model has to learn to decide from the earlier state.</div>
+</section>
+<section id="s3">
+<div class="sec-no">03 · Lookahead</div>
+<h2 class="sec">Following layer 10 from selection to delivery</h2>
+<p>MFlashKV keeps the full compressed index for active requests in GPU high-bandwidth memory (HBM) and stripes the complete KV histories across SSDs. Host memory drops out as a history tier. Figure 6 separates <strong>logical block IDs</strong> from the planner’s <strong>HBM slots</strong> and the resulting <strong>storage requests</strong>.</p>
+<figure class="fig" id="fig6">
+<img src="figs/fig6.png" alt="Figure 6 · Steps 1–2 produce the only block list for this layer. Step 3 deduplicates, probes and reserves slots. Steps 4–7 move missing pages. Step 8 waits for all required pages.">
+<figcaption>
+<b>Figure 6:</b> <span lang="en">MFlashKV architecture and per-layer KV read path.</span>
+<span class="ex">Steps 1–2 produce the only block list for this layer. Step 3 deduplicates, probes and reserves slots. Steps 4–7 move missing pages. Step 8 waits for all required pages.</span>
+<span class="pgref">Report p.10</span>
+</figcaption>
+</figure>
+<h3>Layer 8 supplies the input. Layer 10 makes the decision.</h3>
+<p>[Organized] Layers are zero-indexed. Immediately after layer 8 attention, tap its residual before the <abbr title="Mixture of Experts">MoE</abbr> block. Layer 10 applies <strong>its own</strong> RMSNorm, index projections and positional encoding. Past index keys used this same route, keeping queries and keys in a common space. Layer 10’s main query and fresh KV are computed later from its own input.</p>
+<div class="math">$$\mathcal I_{10}=\operatorname{TopKBlocks}\!\left(f^Q_{10}(\operatorname{sg}(x^{\rm pre}_8)),\;\bar K^{\rm idx}_{10}\right)$$</div>
+<figure class="fig" id="fig7">
+<img src="figs/fig7.png" alt="Figure 7 · The stop-gradient in Eq. 3 isolates the early residual. The KL edge supplies supervision during training. At inference, layer 10 uses its own early list directly, with no reuse of layer 8’s block IDs.">
+<figcaption>
+<b>Figure 7:</b> <span lang="en">2-layer lookahead. Layer \(\ell\)’s indexer re-normalizes layer \(\ell\) − 2’s detached pre-MoE residual. Attention directly uses the resulting Top-\(k\) set. Selected historical blocks are cached or prefetched. Layer \(\ell\) produces local KV, including new tokens’ KV, in HBM. The KL edge is training-only.</span>
+<span class="ex">The stop-gradient in Eq. 3 isolates the early residual. The KL edge supplies supervision during training. At inference, layer 10 uses its own early list directly, with no reuse of layer 8’s block IDs.</span>
+<span class="pgref">Report p.12</span>
+</figcaption>
+</figure>
+<p>“Final” means that the adapted model makes one decision. Prefetch and attention agree by construction. The IDs can differ from those of the original layer-local model, so task quality needs an independent test.</p>
+<h3>A two-layer offset buys roughly a layer and a half</h3>
+<p>Layer 8 attention has already run. Its MoE and the entire ninth layer remain. In Eqs. 1–2, selection includes cache planning, and fetching runs until the data reaches HBM.</p>
+<div class="math">$$A_\ell=T^{\rm MoE}_{\ell-2}+T^{\rm layer}_{\ell-1},\qquad T^{\rm sel}_\ell+T^{\rm fetch}_\ell\le A_\ell$$</div>
+<figure class="fig" id="fig8">
+<img src="figs/fig8.png" alt="Figure 8 · Hatching marks expert-parallel all-to-all. Running the indexer while compute capacity is available leaves the full intervening layer for remote reads.">
+<figcaption>
+<b>Figure 8:</b> <span lang="en">Offloaded-layer schedule. Layer \(\ell\)’s indexer overlaps layer \(\ell\) − 2’s MoE block. KV reads overlap layer \(\ell\) − 1 and finish before layer \(\ell\)’s attention. Hatched boxes mark all-to-all communication when experts are parallelized across GPUs, and faded boxes mark neighboring layers.</span>
+<span class="ex">Hatching marks expert-parallel all-to-all. Running the indexer while compute capacity is available leaves the full intervening layer for remote reads.</span>
+<span class="pgref">Report p.13</span>
+</figcaption>
+</figure>
+<p>It suffices to have \(T^{\rm sel}_\ell\le T^{\rm MoE}_{\ell-2}\) and \(T^{\rm fetch}_\ell\le T^{\rm layer}_{\ell-1}\). Slack in one stage can absorb an overrun in the other. If the total exceeds the window, attention waits. The runtime never drops selected blocks to meet a deadline.</p>
+<div class="note">The leading layers are special. Layers 0 and 1 index locally and keep KV in HBM. The 66 layers from 2 through 67 use offloading. Layers 2–5 tap the first four dense layers, which lack an expert communication gap. Layers 2–4 also have shorter fetch windows and are more vulnerable at small batches (p.13).</div>
+<h3>How large is one block in each branch?</h3>
+<p>The index branch learns a 128-dimensional probe per layer. It scores four consecutive keys, applies a softmax within the window and sums the keys with those weights. Each block has four representatives. The maximum across 16 index query heads and these four keys ranks the block. The exponentials belong to index construction. Scanning uses dot products and maxima.</p>
+<div class="math">$$\bar k_i=\sum_{j=0}^{3}w_{ij} k_{4i+j},\qquad w_{ij}=\operatorname{softmax}_{j}\!\left(\frac{\hat q_\ell^\top k_{4i+j}}{\sqrt{128}}\right)$$</div>
+<figure class="fig" id="fig9">
+<img src="figs/fig9.png" alt="Figure 9 · The upper 288 B index stays resident. The lower 4 KiB of main KV is fetched on a miss. Both refer to the same 16 tokens.">
+<figcaption>
+<b>Figure 9:</b> <span lang="en">One 16-token block on the read path. The pooled index selects blocks from HBM; a selected block missing from HBM costs one 4 KiB read.</span>
+<span class="ex">The upper 288 B index stays resident. The lower 4 KiB of main KV is fetched on a miss. Both refer to the same 16 tokens.</span>
+<span class="pgref">Report p.15</span>
+</figcaption>
+</figure>
+<p><b>Index.</b> Each FP4 representative contains 64 B of data and 8 B of scales. Four cost 288 B, or 18 B per token per layer. This is a 4× reduction from unpooled FP4 and 14.2× from the original 4,096 B FP16 index. The pinned tail accumulates four tokens before appending a representative.</p>
+<p><b>Main KV.</b> All 128 main query heads share a 256-dimensional FP8 vector. K uses all dimensions with rotary encoding on the first 64. V reuses the last 192 directly. The 16 × 256 B payload fits exactly one 4,096 B SSD page and one cache slot.</p>
+<div class="takeaway">[Estimated] A single query picks 128 blocks in one layer, covering up to 2,048 tokens or 512 KiB of main KV. Filling that budget in every offloaded layer gives 33 MiB across 66 layers, before subtracting pins and hits. A speculative step contains multiple queries. Its union is the next quantity to measure.</div>
+</section>
+<section id="s4">
+<div class="sec-no">04 · Cache</div>
+<h2 class="sec">Turning a thousand selections into a small miss batch</h2>
+<p>Section 6 replays 1,533 decode traces. Eight speculative queries each select 128 blocks, yielding 1,024 IDs per request, step and layer. Only 294–311 distinct blocks remain on average. About two thirds recur on the next step, creating an opportunity for caching.</p>
+<p>[Estimated] After this deduplication alone, 294–311 pages amount to about 1.15–1.21 MiB. Pins and hits further shrink the batch. A cache policy must address both average traffic and the ability to finish the busiest layer in one window.</p>
+<figure class="fig" id="fig10">
+<img src="figs/fig10.png" alt="Figure 10 · At the same 32K quota, isolated and global caches average 91.9% and 93.8% hits. Layer 64 rises from 85.2% to 92.9%, shifting the global pool’s bottleneck to layers 5–8.">
+<figcaption>
+<b>Figure 10:</b> <span lang="en">Per-layer hit rate under four exact-LRU pooling scopes and an infinite cache at \(Q\) = 32K tokens per request per layer (64 concurrent mixed-length requests past decode step 40, mean of three request orders; legend shows mean hit rates). At \(Q\) ≥ 48K, the global pool matches the infinite cache.</span>
+<span class="ex">At the same 32K quota, isolated and global caches average 91.9% and 93.8% hits. Layer 64 rises from 85.2% to 92.9%, shifting the global pool’s bottleneck to layers 5–8.</span>
+<span class="pgref">Report p.16</span>
+</figcaption>
+</figure>
+<p>Sharing across requests transfers spare slots from short histories to long ones, but requests can heat up the same layers together. Sharing across layers helps these valleys while stranding other requests’ slots. Sharing both ways lowers the busiest layer’s mean demand across 64 requests to 3.1K reads per step, down 30% from isolation. Even an infinite cache bottoms out at 91.5% in layers 5–8. First touches call for preloading.</p>
+<h3>Can the next layer evict a reserved slot?</h3>
+<p>Each GPU has one exact <abbr title="Least Recently Used">LRU</abbr> pool across requests and offloaded layers. Resolve deduplicates speculative queries and shared prefixes. Access moves hits to the hot end and reserves cold slots for misses. Emit produces an attention block table and one read per distinct miss. Descriptors hold 256 slots apiece and are compacted in batches to avoid chasing millions of pointers.</p>
+<p>Three block tables rotate, one in use and up to two planned ahead. Plans follow consumption order, and capacity covers two worst-case working sets. Cold-end eviction therefore cannot reach recently planned blocks before use. Sink and local blocks, pending writes and warm-up loans sit outside the chain. Releasing a history increments a generation counter, invalidating old blocks immediately for eventual reclamation (p.17).</p>
+<h3>Use the final prompt queries to warm the cache</h3>
+<p>Prefill runs separately at lower concurrency and can load an active request’s matched history into HBM. It inspects up to the last 512 newly computed prompt tokens, ranks blocks by their last selection in that tail, caps the list at the quota and sends it to decode. Recent access can identify content written far back in the history.</p>
+<figure class="fig" id="fig11">
+<img src="figs/fig11.png" alt="Figure 11 · Read the horizontal axis as bytes transferred. The last 64 queries’ union gets 74% first-step hits for 259 MiB. Copying the latest 544 MiB of contiguous KV gets 49%.">
+<figcaption>
+<b>Figure 11:</b> <span lang="en">Cache warm-up at \(Q\) = 32K, each request replayed alone with isolated partitions; preloads are capped at 2,048 blocks (8 MiB) per layer (544 MiB per request across 68 layers). (a) Hit rate over the first 20 decode steps (requests with ≥60 steps). (b) Step-1 hit rate versus preload volume across all requests; Top-\(k\) union points vary the trailing prefill tokens \(x\) from 1 to 1,024.</span>
+<span class="ex">Read the horizontal axis as bytes transferred. The last 64 queries’ union gets 74% first-step hits for 259 MiB. Copying the latest 544 MiB of contiguous KV gets 49%.</span>
+<span class="pgref">Report p.18</span>
+</figcaption>
+</figure>
+<div class="note">The 512-query union reaches 84% and 90% hits on the first two steps, lifts the per-request turn average from 81.6% to 90.5% and cuts decode SSD reads by 25%. It spends about 512 MiB per request on a GPU-to-GPU transfer. Figure 11 uses isolated single-request replay. Its steady state has a different denominator from the global multi-request pool in Figure 10.</div>
+</section>
+<section id="s5">
+<div class="sec-no">05 · I/O</div>
+<h2 class="sec">Release the GPU between submission and completion</h2>
+<p>The GPU needs to resume model computation as soon as a remote read starts. Synchronous paths such as BaM (Qureshi et al., 2023) tie up threads waiting for completion, while a CPU proxy would add per-layer synchronization. Two short kernels use one-sided <abbr title="Remote Direct Memory Access">RDMA</abbr> to drive remote NVMe queues. Local drives use NIC loopback.</p>
+<figure class="fig" id="fig12">
+<img src="figs/fig12.png" alt="Figure 12 · Read downward. Issue writes commands before notifying the controller. The SSD then works without a resident GPU poller. Finish retrieves completions and pages, validates them and releases attention.">
+<figcaption>
+<b>Figure 12:</b> <span lang="en">Asynchronous I/O between a serving GPU and a remote SSD. Submit, the issue kernel, writes the commands and the SQ-tail doorbell over RDMA (❶–❷); the SSD then executes the reads on its own (❸–❺). Complete, the finish kernel, fetches completions and pages in one RDMA chain and acknowledges them (❻–❼) before attention uses the KV in HBM (❽).</span>
+<span class="ex">Read downward. Issue writes commands before notifying the controller. The SSD then works without a resident GPU poller. Finish retrieves completions and pages, validates them and releases attention.</span>
+<span class="pgref">Report p.20</span>
+</figcaption>
+</figure>
+<p><b>Issue.</b> The planner already supplied logical block addresses and destination slots. The GPU groups by drive and builds 64 B commands. One ordered chain writes the submission queue, reads eight bytes back for ordering, then rings the doorbell with a fence. The remote controller can now consume the commands.</p>
+<p><b>Finish.</b> Close to consumption, another chain reads completions and staged pages. It checks command ID, phase, status and page visibility before acknowledging the batch. An unfinished drive still causes a wait. Device-resident commands and slots allow the same execution graph to replay as miss counts change.</p>
+<div class="note">A bounded staging area is compatible with dropping the DRAM history tier. A depth-256 queue pair uses 1 MiB of payload slots and 20 KiB for queues. Staging may use pinned host memory or storage-side HBM. CPUs still initialize, register and recover resources. Full blocks use separate low-priority write queues with force unit access. Partial tails remain pinned.</div>
+<h3>What does splitting the calls save?</h3>
+<p>Separate total elapsed time from the duration of the finish call itself. The first two panels of Figure 16 use small pre-read working sets to isolate transport and queue control.</p>
+<figure class="fig" id="fig16">
+<img src="figs/fig16.png" alt="Figure 16 · For 150 reads on eight drives, finish takes 91.52 μs immediately or 43.01 μs after a 500 μs gap. Both 83% and 39% are normalized by the same 110.11 μs no-gap batch.">
+<figcaption>
+<b>Figure 16:</b> <span lang="en">Cross-node transport for KV prefetching. (a) Whole-batch latency relative to one 4 KiB read from a remote SSD. We vary the batch size on one SSD or fix 64 reads per SSD and vary the number of SSDs. (b) Median call durations for 150 reads across eight remote SSDs, normalized to the median whole-batch latency with no delay (dashed line, 110.11 μs). Submission takes 15%, and finish takes 83% when called immediately or 39% when called 500 μs later. (c) The line shows time saved per decode step by deferring completion. The bars express this saving as a percentage of measured decode-step time with SSD-backed KV.</span>
+<span class="ex">For 150 reads on eight drives, finish takes 91.52 μs immediately or 43.01 μs after a 500 μs gap. Both 83% and 39% are normalized by the same 110.11 μs no-gap batch.</span>
+<span class="pgref">Report p.28</span>
+</figcaption>
+</figure>
+<p>Filling the gap with layer 31 computation shortens that layer’s forward pass by 16.0–75.2 μs. Assuming the same saving for all 66 offloaded layers, the authors extrapolate 1.1–5.0 ms per step, the 2.7–4.4% in panel c. A separate test of chained submission cuts submission time from 55.26 to 16.22 μs and total batch time from 151.39 to 110.11 μs.</p>
+<figure class="fig" id="fig17">
+<img src="figs/fig17.png" alt="Figure 17 · The single-node bandwidth test on the left scales 7.92× from one to eight drives. The right panel grows GPUs and drives together, attempting 512 pages every millisecond and measuring post-admission latency.">
+<figcaption>
+<b>Figure 17:</b> <span lang="en">Storage scaling. (a) Aggregate bandwidth (line, left axis) and linear efficiency (bars, right axis; 98–100%). (b) P50/P90/P99 batch service latency as GPU/SSD counts grow together.</span>
+<span class="ex">The single-node bandwidth test on the left scales 7.92× from one to eight drives. The right panel grows GPUs and drives together, attempting 512 pages every millisecond and measuring post-admission latency.</span>
+<span class="pgref">Report p.29</span>
+</figcaption>
+</figure>
+<div class="takeaway">From one to 32 pairs, P50 and P99 rise 6.6% and 4.4%. The generator skips missed launch periods. This demonstrates stable service time for admitted batches. Queueing and end-to-end tails under saturation need a separate test.</div>
+</section>
+<section id="s6">
+<div class="sec-no">06 · Serving</div>
+<h2 class="sec">When does capacity translate into throughput?</h2>
+<p>Three prefill instances feed one decode instance with 16 data-parallel attention ranks and expert-parallel MoE. Four nodes provide 32 SSDs. Every system uses 90% of GPU memory for weights and KV. Of a mean 114.4K-token prompt, roughly 113.8K is history and only 0.65K is new input.</p>
+<p>The authors make ten replicas of each of 429 DeepSWE sessions (51,225 requests) and replay recorded think times and output tokens in a closed loop. A five-layer draft proposes seven tokens. All systems simulate acceptance at 0.8 per draft token until rejection, averaging 4.16 tokens per step. This controls work per run. Free-running task success needs separate evidence.</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table2">
+<img src="figs/table2.png" alt="Table 2 · Read the footnote. The HiSparse row actually runs MFlashKV (DRAM), retaining lookahead and caching. Janus runs a two-pass, corrective schedule on the same adapted model.">
+<figcaption>
+<b>Table 2:</b> <span lang="en">Baselines and comparison goals.</span>
+<span class="ex">Read the footnote. The HiSparse row actually runs MFlashKV (DRAM), retaining lookahead and caching. Janus runs a two-pass, corrective schedule on the same adapted model.</span>
+<span class="pgref">Report p.22</span>
+</figcaption>
+</figure>
+</div>
+<h3>Control 1 · Hold session count fixed</h3>
+<p>Read Figure 13 by row. Batch size is the mean number of active decode requests per rank. <abbr title="Time Per Output Token">TPOT</abbr> percentiles are across requests. A slower system keeps each request in the batch for longer under closed-loop load, so a larger batch can reflect worse service.</p>
+<figure class="fig" id="fig13">
+<img src="figs/fig13.png" alt="Figure 13 · At 768 sessions both tiers fit. SSD and all-HBM deliver 38.5K and 38.8K tokens/s at the same median 14.2 ms TPOT. At 1,920 sessions the remaining comparison is with SSD-backed Janus.">
+<figcaption>
+<b>Figure 13:</b> <span lang="en">End-to-end metrics at 768, 1,152, 1,536, and 1,920 concurrent sessions. The bottom row groups the SSD and Janus bars by session count. Mean BS counts active decoding requests per rank. TPOT percentiles are computed across requests. Each metric uses the same scale across rows. N/A denotes unavailable read-stall measurements for HBM and HiCache.</span>
+<span class="ex">At 768 sessions both tiers fit. SSD and all-HBM deliver 38.5K and 38.8K tokens/s at the same median 14.2 ms TPOT. At 1,920 sessions the remaining comparison is with SSD-backed Janus.</span>
+<span class="pgref">Report p.22</span>
+</figcaption>
+</figure>
+<div class="trial"><h3>Compare SSD systems at the same session count</h3><p class="muted">From Figure 13. Each pair is MFlashKV / Janus. Throughput is in thousands of output tokens/s and TPOT in milliseconds.</p><div class="choices" role="group" aria-label="Compare SSD systems at the same session count"><button type="button">768</button><button type="button">1,152</button><button type="button">1,536</button><button type="button">1,920</button></div><div aria-live="polite"><div class="result"><div class="line"><strong>768 sessions</strong>
+<span>Throughput <b>38.5</b> / 22.6</span><span>TPOT P50 <b>14.2</b> / 27.8</span>
+<span>TPOT P99 <b>20.6</b> / 39.3</span><span>Read stall <b>1.7%</b> / 23.4%</span></div>
+<div>[Estimated] Throughput ratio 38.5 ÷ 22.6 ≈ <b>1.70×</b> and median TPOT reduction <b>48.9%</b>.</div></div><div class="result"><div class="line"><strong>1,152 sessions</strong>
+<span>Throughput <b>47.6</b> / 27.0</span><span>TPOT P50 <b>17.1</b> / 35.5</span>
+<span>TPOT P99 <b>24.7</b> / 50.7</span><span>Read stall <b>0.8%</b> / 22.7%</span></div>
+<div>[Estimated] Throughput ratio 47.6 ÷ 27.0 ≈ <b>1.76×</b> and median TPOT reduction <b>51.8%</b>.</div></div><div class="result"><div class="line"><strong>1,536 sessions</strong>
+<span>Throughput <b>51.6</b> / 31.8</span><span>TPOT P50 <b>21.2</b> / 41.1</span>
+<span>TPOT P99 <b>30.4</b> / 60.3</span><span>Read stall <b>0.3%</b> / 20.5%</span></div>
+<div>[Estimated] Throughput ratio 51.6 ÷ 31.8 ≈ <b>1.62×</b> and median TPOT reduction <b>48.4%</b>.</div></div><div class="result"><div class="line"><strong>1,920 sessions</strong>
+<span>Throughput <b>53.8</b> / 35.7</span><span>TPOT P50 <b>23.1</b> / 45.9</span>
+<span>TPOT P99 <b>32.8</b> / 64.9</span><span>Read stall <b>0.2%</b> / 20.6%</span></div>
+<div>[Estimated] Throughput ratio 53.8 ÷ 35.7 ≈ <b>1.51×</b> and median TPOT reduction <b>49.7%</b>.</div></div></div></div>
+<p>At 1,152 sessions each rank needs about 7.7M tokens against a 5.45M-token HBM pool. Recomputing evicted prefixes drives all-HBM down to 2.1K tokens/s (text on p.23). HiCache restores histories from DRAM and transfers 29.9 TB in 600 seconds for 38.6K tokens/s. MFlashKV can route to different ranks without affinity to private DRAM copies, reaching 47.6K.</p>
+<h3>Control 2 · Apply the latency target first</h3>
+<div class="tbl-wrap">
+<figure class="fig" id="table3">
+<img src="figs/table3.png" alt="Table 3 · A 20 ms median TPOT budget admits 47.6K at best. Relaxing it to 25 ms admits 53.8K. Janus meets neither target at any tested load.">
+<figcaption>
+<b>Table 3:</b> <span lang="en">Highest measured output throughput (K tokens/s) under a median-TPOT target, and what bounds it. MFlashKV is bounded only by the largest load we ran.</span>
+<span class="ex">A 20 ms median TPOT budget admits 47.6K at best. Relaxing it to 25 ms admits 53.8K. Janus meets neither target at any tested load.</span>
+<span class="pgref">Report p.23</span>
+</figcaption>
+</figure>
+</div>
+<p>[Estimated] At 25 ms, 53.8 ÷ 42.9 ≈ 1.25 versus the DRAM variant, and 53.8 ÷ 38.8 ≈ 1.39 versus all-HBM. Allowing different qualifying loads combines speed with capacity. At 1,920 sessions P50 is 23.1 ms and P99 is already 32.8 ms. A P99 target would change the eligible points.</p>
+<h3>Control 3 · Isolate batch size and schedule</h3>
+<p>Fix requests per rank to separate step cost from capacity. Then hold selected block IDs constant while changing the time of selection and fetching to isolate what the two-layer offset saves.</p>
+<figure class="fig" id="fig14">
+<img src="figs/fig14.png" alt="Figure 14 · At matched batch, SSD delivers 95.1–97.5% of all-HBM throughput. Layer 32 gets its pages 0.12–0.28 ms early throughout. The lower right reveals a sharp change at small quotas.">
+<figcaption>
+<b>Figure 14:</b> <span lang="en">Fixed-batch decoding. (a) Throughput of MFlashKV, MFlashKV (DRAM), and all-HBM. (b) SSD read volume (left) and deduplicated miss rate (right). (c) KV-fetch time and available compute window at layer 32. (d) Step-time overhead relative to global LRU at \(Q\) = 64K (77.8 ms; bars) and SSD read volume including the cold start (lines).</span>
+<span class="ex">At matched batch, SSD delivers 95.1–97.5% of all-HBM throughput. Layer 32 gets its pages 0.12–0.28 ms early throughout. The lower right reveals a sharp change at small quotas.</span>
+<span class="pgref">Report p.24</span>
+</figcaption>
+</figure>
+<p>From 64K to 12K tokens per layer per request, reads grow 6× while step time rises at most 1.7%. At 8K it rises 7–8%. At 4K it reaches 3.8–5.6×. [Estimated] 4K ÷ 16 gives only 256 blocks, below the mean 294–311 distinct blocks. The window can absorb extra reads until the working set repeatedly churns.</p>
+<figure class="fig" id="fig15">
+<img src="figs/fig15.png" alt="Figure 15 · At 64K, no lookahead, overlapping selection alone and full lookahead take 100.7, 95.1 and 77.5 ms per step. Full lookahead exposes just 0.59 ms of KV reads.">
+<figcaption>
+<b>Figure 15:</b> <span lang="en">Decode-step time breakdown at 64K- and 8K-token cache quotas. In (a,b), bar ends give the median step time over all decode ranks, and gray segments show the share spent on model computation and communication. (c) Exposed KV read time per step.</span>
+<span class="ex">At 64K, no lookahead, overlapping selection alone and full lookahead take 100.7, 95.1 and 77.5 ms per step. Full lookahead exposes just 0.59 ms of KV reads.</span>
+<span class="pgref">Report p.25</span>
+</figcaption>
+</figure>
+<div class="takeaway">The ablation fixes 64 requests per rank and four accepted tokens per step over 512 steps. Janus takes about 106 ms at 64K with either offset. Re-indexing and corrections remain exposed, and speculative reads compete with model kernels. Reserving the full intervening layer for actual misses explains most of the gain over a half-layer schedule.</div>
+</section>
+<section id="s7">
+<div class="sec-no">07 · Quality</div>
+<h2 class="sec">How much adaptation does an early decision need?</h2>
+<p>Serving replay fixes the outputs. Section 8.4 tests model quality independently in three regimes. Can the changes be applied directly? Does continued training recover retrieval? How do the final fine-tuned variants perform?</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table4">
+<img src="figs/table4.png" alt="Table 4 · On the same early 32K checkpoint, 2-M alone gives 70.2% multi-key retrieval and Softmax Pool alone gives 53.2%. Applying both yields 32.8% against 81.8% initially.">
+<figcaption>
+<b>Table 4:</b> <span lang="en">Training-free impact of lookahead and 4× index compression on the same unadapted early 32K pre-training checkpoint (matching Observations 2 and 3), evaluated on RULER-32K EM (%), agent-trajectory PPL, and SWE-bench Verified (%). Lookahead tap points (1-A, 2-M, and 2-A) follow Figure 5; Softmax Pool uses offline query-mean probes \(\hat q_{\ell}\); and 2-M + Softmax Pool is MFlashKV’s selection design.</span>
+<span class="ex">On the same early 32K checkpoint, 2-M alone gives 70.2% multi-key retrieval and Softmax Pool alone gives 53.2%. Applying both yields 32.8% against 81.8% initially.</span>
+<span class="pgref">Report p.26</span>
+</figcaption>
+</figure>
+</div>
+<p>With both changes, agent-trajectory perplexity moves from 1.19568 to 1.19638 and SWE-bench Verified from 24.75% to 24.54%. [Organized] Broad language and coding metrics can hide retrieval damage. A useful migration test should ask for a specific item among many similar keys.</p>
+<h3>Adapt to the early residual before pooling keys</h3>
+<p>The authors retain optimizer state and learning-rate schedules, enable 2-M first, then add pooling. Index loss gradients stop at the residual and shared normalization weights. Detached, group-averaged main attention on selected tokens provides a teacher. At the second switch the probe starts at the calibration mean of index queries. Teacher probabilities are summed over each four-token window and aligned by KL divergence to the student distribution over pooled keys. Both targets omit the current block to prevent leakage from future positions.</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table5">
+<img src="figs/table5.png" alt="Table 5 · Later long-context checkpoints are used here. RULER-128K MK goes 98.0 → 97.6 → 99.8 with 2-M. RULER-512K average goes 78.5 → 70.2 → 78.2 with pooling.">
+<figcaption>
+<b>Table 5:</b> <span lang="en">Long-context benchmark recovery (%) during staged mid-training switching on later long-context checkpoints, first enabling 2-layer pre-MoE lookahead (2-M) and subsequently enabling 4× Softmax Pool. RULER-256K and RULER-512K report subtask averages. Initial denotes the first evaluation after switching; Recovered denotes the post-adaptation score.</span>
+<span class="ex">Later long-context checkpoints are used here. RULER-128K MK goes 98.0 → 97.6 → 99.8 with 2-M. RULER-512K average goes 78.5 → 70.2 → 78.2 with pooling.</span>
+<span class="pgref">Report p.26</span>
+</figcaption>
+</figure>
+</div>
+<div class="note">Tables 4 and 5 differ in checkpoint, task and context length. Connecting 32.8% to 99.8% would create a fictitious recovery curve. The paper reports recovery within roughly 420B continued-training tokens after adding compression (p.27), with some variation by benchmark.</div>
+<div class="tbl-wrap">
+<figure class="fig" id="table6">
+<img src="figs/table6.png" alt="Table 6 · With matched supervised fine-tuning, DeepSWE moves from 40.22% to 43.48%, AIME from 87.39% to 88.52%, and MMMU-Pro from 73.86% to 73.37%.">
+<figcaption>
+<b>Table 6:</b> <span lang="en">Post-SFT accuracy (%) across reasoning, multimodal, and long-horizon coding benchmarks. Lookahead: 2-layer pre-MoE lookahead (2-M); MFlashKV: Lookahead plus 4× Softmax Pool.</span>
+<span class="ex">With matched supervised fine-tuning, DeepSWE moves from 40.22% to 43.48%, AIME from 87.39% to 88.52%, and MMMU-Pro from 73.86% to 73.37%.</span>
+<span class="pgref">Report p.27</span>
+</figcaption>
+</figure>
+</div>
+<div class="takeaway">The strongest downstream evidence comes from long coding trajectories. DeepSWE contexts reach 294K at the median and 440K at P95. Its 3.26-point difference compares model variants. Storage media cannot explain it. For a remaining single-key failure mode, see <a href="../../attention-kv-cache/msa2/en.html#s6">the MSA2 phase diagnostic</a>.</div>
+</section>
+<section id="s8">
+<div class="sec-no">08 · Limits</div>
+<h2 class="sec">Before moving this design to another cluster</h2>
+<p>I would start by measuring the distributions of the available overlap window, distinct misses and time until the last page reaches HBM, layer by layer. Even high average bandwidth can hide stalls in short dense layers or hot layers. If the model cannot commit to an early list, faster storage alone still leaves a second pass.</p>
+<h3>A proposed hardware layout</h3>
+<p>Discrete GPUs reach both host memory and SSD arrays over PCIe. DRAM has lower single-read latency. With enough outstanding work, drives and lanes, a shared bandwidth ceiling can matter more. This motivates the authors’ proposal to increase storage connectivity.</p>
+<figure class="fig" id="fig18">
+<img src="figs/fig18.png" alt="Figure 18 · Eight ×4 drives expose 32 lanes against 128 lanes for eight ×16 GPU interfaces. The proposed design attaches four drives per paired NIC for up to 32 drives per server.">
+<figcaption>
+<b>Figure 18:</b> <span lang="en">SSD attachment in an eight-GPU server. (a) Host-attached SSDs and GPUs occupy separate PCIe branches. (b) The proposed layout connects SSDs to the paired NIC’s PCIe switch. Orange links trace the peer path to the GPU.</span>
+<span class="ex">Eight ×4 drives expose 32 lanes against 128 lanes for eight ×16 GPU interfaces. The proposed design attaches four drives per paired NIC for up to 32 drives per server.</span>
+<span class="pgref">Report p.29</span>
+</figcaption>
+</figure>
+<div class="note">Figure 18b is a proposal. The end-to-end testbed spreads 32 SSDs across four nodes. Likewise, Figure 1 presents a PB-scale capacity goal. The largest reported serving load is 1,920 sessions.</div>
+<div class="tbl-wrap"><table class="data wrap"><caption>Technical lineage [organized]</caption><thead><tr><th>Component</th><th>Prior work cited</th><th>Change in this paper</th></tr></thead><tbody><tr><td>Block selection</td><td>MSA (Lai et al., 2026b), MSA2 (Lai et al., 2026a)</td><td>Translate MSA2 lookahead and pooling into a window for remote reads.</td></tr><tr><td>Prefetch</td><td>Janus (He et al., 2026)</td><td>Train the model to consume one early selection, eliminating correction.</td></tr><tr><td>Hot cache</td><td>HiSparse (Xie et al., 2026a), ECHO (Liu et al., 2026a)</td><td>Pool SSD histories and GPU slots, warming from the prefill tail.</td></tr><tr><td>GPU-initiated I/O</td><td>BaM (Qureshi et al., 2023), CoPilotIO (Chen et al., 2026a)</td><td>Extend access to remote NVMe queues and separate issue from finish.</td></tr></tbody></table></div>
+<p class="muted">Attributions follow the report’s inline citations. The upstream bibliography was not independently audited.</p>
+<h3>Not disclosed or worth testing next</h3>
+<p>Replay at a fixed open-loop arrival rate, including queue delay, time to first token and per-request P99. This would test tails under overload.</p>
+<p>Compare a pooled DRAM tier and SSD tier under identical routing. Node-private DRAM in the paper leaves media effects entangled with load balancing.</p>
+<p>Measure drive writes, write amplification, energy use and useful throughput during recovery over a longer run. Include warm-up traffic and ongoing writeback in lifetime cost.</p>
+<p>Run live drafts across different acceptance rates and tool delays. Track the union of blocks and task success. A controlled acceptance process helps scheduling comparisons, while actual generation can change the trace.</p>
+</section>
+<section id="s9">
+<div class="sec-no">09 · Glossary</div>
+<h2 class="sec">Glossary</h2>
+<div class="tbl-wrap"><table class="data wrap"><caption>Terms used in this report</caption><thead><tr><th>Term</th><th>Expansion</th><th>Role in this paper</th></tr></thead><tbody>
+<tr><td>KV</td><td>Key / Value</td><td>Past keys and values used for matching and aggregation.</td></tr>
+<tr><td>HBM</td><td>High-Bandwidth Memory</td><td>GPU memory for the index, hot blocks and work buffers.</td></tr>
+<tr><td>MoE</td><td>Mixture of Experts</td><td>Routes tokens to experts. Communication can overlap with indexing.</td></tr>
+<tr><td>LRU</td><td>Least Recently Used</td><td>Evict the least recently used item, tracking recency in plan order.</td></tr>
+<tr><td>RDMA</td><td>Remote Direct Memory Access</td><td>Direct NIC access to registered remote memory regions.</td></tr>
+<tr><td>NVMe</td><td>Non-Volatile Memory Express</td><td>Queue-based storage interface.</td></tr>
+<tr><td>SQ / CQ</td><td>Submission / Completion Queue</td><td>Publish I/O commands and collect completion status.</td></tr>
+<tr><td>FUA</td><td>Force Unit Access</td><td>Require durable media commitment before write completion.</td></tr>
+<tr><td>MIOPS</td><td>Million I/O operations per second</td><td>Figure 3 normalizes operations to 4 KiB equivalents.</td></tr>
+<tr><td>TPOT</td><td>Time Per Output Token</td><td>Time per generated token. Figure 13 takes percentiles across requests.</td></tr>
+<tr><td>PPL</td><td>Perplexity</td><td>A predictive metric whose aggregate can hide retrieval errors.</td></tr>
+<tr><td>SFT</td><td>Supervised Fine-Tuning</td><td>Training on labeled examples. Table 6 holds the recipe fixed.</td></tr>
+</tbody></table></div>
+</section>
+</main>
+<button class="back-top" id="backTop" aria-label="Back to top">↑</button>
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Enlarged exhibit">
+  <button class="lb-close" id="lbClose" aria-label="Close">×</button>
+  <img id="lbImg" alt="">
+  <div class="lb-cap" id="lbCap"></div>
+</div>
+<footer><div class="wrap">
+<p><a href="../../index.html">Collection</a>　·　<a href="../../efficient-inference/minimax-m4/en.html">MiniMax-M4</a>　·　<a href="../../attention-kv-cache/msa2/en.html">MSA2</a>　·　<a href="https://github.com/MiniMax-AI/MFlashKV/blob/main/docs/MFlashKV-MiniMax.pdf">Original PDF</a></p>
+<p>All 18 figures and 6 tables are reproduced from the original PDF at 300 DPI with their aspect ratios preserved. Rights remain with the original holders.</p></div></footer>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js" integrity="sha384-cMkvdD8LoxVzGF/RPUKAcvmm49FQ0oxwDF3BGKtDXcEc+T1b2N+teh/OJfpU0jr6" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js" integrity="sha384-hCXGrW6PitJEwbkoStFjeJxv+fSOOQKOPbJxSfM6G5sWZjAyWhXiTIIAmQqnlLlh" crossorigin="anonymous" onload="renderMathInElement(document.body, {delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],throwOnError:false});"></script>
+<script>
+(function(){
+  // 深色模式:记忆偏好,默认跟随系统
+  var KEY = 'pr-theme';
+  function apply(t){
+    document.documentElement.setAttribute('data-theme', t);
+    try{ localStorage.setItem(KEY, t); }catch(e){}
+  }
+  var saved = null;
+  try{ saved = localStorage.getItem(KEY); }catch(e){}
+  if (!saved) saved = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  apply(saved);
+  document.querySelector('.theme-toggle').addEventListener('click', function(){
+    var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    apply(cur);
+  });
+
+  // lightbox:点击图片查看原图
+  var lb = document.getElementById('lightbox'), lbImg = document.getElementById('lbImg'), lbCap = document.getElementById('lbCap');
+  var opener;
+  function openLb(img){
+    opener=img;
+    lbImg.src = img.currentSrc || img.src;
+    lbImg.alt = img.alt || '';
+    var cap = img.closest('figure');
+    lbCap.textContent = cap ? cap.querySelector('figcaption .zh, figcaption .ex').innerText.replace(/\s+/g, ' ').trim() : '';
+    lb.classList.add('open');
+    document.getElementById('lbClose').focus({preventScroll:true});
+    document.body.style.overflow = 'hidden';
+  }
+  function closeLb(){
+    if(!lb.classList.contains('open')) return;
+    lb.classList.remove('open','full'); document.body.style.overflow = '';
+    if(opener) opener.focus({preventScroll:true});
+  }
+  lbImg.addEventListener('click',function(e){
+    var rect=lbImg.getBoundingClientRect(), fx=(e.clientX-rect.left)/rect.width, fy=(e.clientY-rect.top)/rect.height;
+    if(lb.classList.toggle('full')){
+      lb.scrollLeft=lbImg.offsetLeft+lbImg.offsetWidth*fx-lb.clientWidth/2;
+      lb.scrollTop=lbImg.offsetTop+lbImg.offsetHeight*fy-lb.clientHeight/2;
+    }
+  });
+  lb.addEventListener('keydown',function(e){
+    if(e.key==='Tab'){e.preventDefault();document.getElementById('lbClose').focus();}
+  });
+  document.querySelectorAll('figure.fig img').forEach(function(img){
+    img.tabIndex=0; img.setAttribute('role','button');
+    img.addEventListener('keydown',function(e){
+      if(e.key==='Enter'||e.key===' '){e.preventDefault();openLb(img);}
+    });
+    img.addEventListener('click', function(){ openLb(img); });
+  });
+  document.getElementById('lbClose').addEventListener('click', closeLb);
+  lb.addEventListener('click', function(e){ if (e.target === lb) closeLb(); });
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape') closeLb(); });
+
+  // 回到顶部
+  var bt = document.getElementById('backTop');
+  window.addEventListener('scroll', function(){
+    if (window.scrollY > 500) bt.classList.add('show'); else bt.classList.remove('show');
+  });
+  bt.addEventListener('click', function(){ window.scrollTo({top:0, behavior:'smooth'}); });
+
+  // 阅读进度条 + 窄屏章节条自动跟随当前小节
+  var pr = document.getElementById('readProgress');
+  var bar = document.querySelector('.topbar .linkbar');
+  var jumpLinks = bar ? [].slice.call(bar.querySelectorAll('a')) : [];
+  function syncProgress(){
+    var h = document.documentElement.scrollHeight - window.innerHeight;
+    var y = window.scrollY || document.documentElement.scrollTop;
+    if (pr) pr.style.transform = 'scaleX(' + (h > 0 ? Math.min(1, Math.max(0, y / h)) : 0) + ')';
+    if (!jumpLinks.length) return;
+    // 高亮当前小节对应 chip
+    var active = null;
+    for (var i = 0; i < jumpLinks.length; i++){
+      var t = document.getElementById(jumpLinks[i].getAttribute('href').slice(1));
+      if (t && t.getBoundingClientRect().top <= 122) active = jumpLinks[i];
+    }
+    document.querySelectorAll('.links .jump').forEach(function(a){
+      if(active && a.hash===active.hash) a.setAttribute('aria-current','location');
+      else a.removeAttribute('aria-current');
+    });
+    for (var j = 0; j < jumpLinks.length; j++){
+      if (jumpLinks[j] === active){
+        jumpLinks[j].style.color = 'var(--accent)';
+        jumpLinks[j].style.borderColor = 'var(--accent)';
+        // 让当前 chip 滚入可视区(仅窄屏条内部滚动,不影响页面)
+        if (active.offsetLeft < bar.scrollLeft ||
+            active.offsetLeft + active.offsetWidth > bar.scrollLeft + bar.clientWidth){
+          bar.scrollLeft = Math.max(0, active.offsetLeft - 16);
+        }
+      } else {
+        jumpLinks[j].style.color = '';
+        jumpLinks[j].style.borderColor = '';
+      }
+    }
+  }
+  var ticking = false;
+  window.addEventListener('scroll', function(){
+    if (!ticking){
+      ticking = true;
+      (window.requestAnimationFrame || setTimeout)(function(){ syncProgress(); ticking = false; });
+    }
+  }, {passive:true});
+  window.addEventListener('resize', syncProgress);
+  syncProgress();
+  document.querySelectorAll('.trial').forEach(function(group){
+    var choices=group.querySelectorAll('button'), results=group.querySelectorAll('.result');
+    function choose(i){
+      choices.forEach(function(btn,j){btn.setAttribute('aria-pressed',String(i===j));results[j].hidden=i!==j;});
+    }
+    choices.forEach(function(b,i){b.addEventListener('click',function(){choose(i);});});
+    choose(0);
+  });
+  document.querySelector('.lang-toggle').addEventListener('click',function(){
+    var section=document.querySelector('.links .jump[aria-current]');
+    if(section) this.hash=section.hash;
+  });
+})();
+</script>
+
+</body>
+</html>

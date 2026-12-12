@@ -120,7 +120,18 @@
 
   @media print{.topbar,.back-top,.theme-toggle,.lang-toggle{display:none!important}
                .pcard{break-inside:avoid} table.matrix{min-width:0; font-size:11px}}
-  @media (max-width:760px){header.hero h1{font-size:25px}}
+  @media (max-width:900px){
+    .topbar .inner{flex-wrap:wrap; gap:6px; padding:8px 16px}
+    .topbar .links{width:100%; gap:12px; white-space:nowrap; overflow-x:auto}
+    .topbar .links button{order:-1; flex-shrink:0}
+    section{scroll-margin-top:104px}
+  }
+  @media (max-width:760px){
+    header.hero h1{font-size:25px}
+    .wrap{padding:0 16px}
+    .cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+    .pcard{overflow-wrap:anywhere}
+  }
 </style>
 </head>
 <body>
@@ -151,8 +162,8 @@
       <span class="i18n-en">Paper Reading Collection</span>
     </h1>
     <div class="subtitle">
-      <span class="i18n-zh">每篇论文一个"图文配合"的精读页:全部 Figure / Table 以 300 DPI 高清内嵌于对应讲解段落,配逐点解读、术语速查与编者点评。每篇均提供<strong>中文精读版</strong>与<strong>英文版</strong>(十篇旗舰论文为完整英译,其余九篇为英文速读)。</span>
-      <span class="i18n-en">One illustrated reading page per paper: every figure and table embedded at 300 DPI in the paragraph that discusses it, with point-by-point commentary, a glossary and editorial notes. Every paper ships a <strong>full Chinese deep-read</strong> plus an <strong>English edition</strong> (complete English editions for the ten flagship papers, quick-read editions for the other nine).</span>
+      <span class="i18n-zh">每篇都配有<strong>中文精读版</strong>与<strong>英文版</strong>，其中 12 篇提供完整英译，9 篇提供英文速读。原文图表以 300 DPI 嵌入对应段落，配有逐图解读、术语速查与编者点评。</span>
+      <span class="i18n-en">Each paper has a <strong>Chinese deep-read</strong> and an <strong>English edition</strong>. Twelve have full English translations and nine have shorter guides. The notes place each 300 DPI figure and table alongside the explanation and include a glossary and commentary.</span>
     </div>
     <div>
       <span class="pill"><span class="i18n-zh">图文配合</span><span class="i18n-en">Illustrated</span></span>
@@ -163,8 +174,8 @@
       <span class="pill"><span class="i18n-zh">中英双语</span><span class="i18n-en">中文 · English</span></span>
     </div>
     <div class="stats">
-      <div class="s"><span class="i18n-zh">论文 <b>19</b> 篇</span><span class="i18n-en"><b>19</b> papers</span></div>
-      <div class="s"><span class="i18n-zh">图表 <b>192</b> 图 + <b>128</b> 表</span><span class="i18n-en"><b>192</b> figures + <b>128</b> tables</span></div>
+      <div class="s"><span class="i18n-zh">论文 <b>21</b> 篇</span><span class="i18n-en"><b>21</b> papers</span></div>
+      <div class="s"><span class="i18n-zh">图表 <b>239</b> 图 + <b>147</b> 表</span><span class="i18n-en"><b>239</b> figures + <b>147</b> tables</span></div>
       <div class="s"><span class="i18n-zh">分类 <b>3</b> 大类</span><span class="i18n-en"><b>3</b> categories</span></div>
       <div class="s"><span class="i18n-zh">语言 <b>中 / EN</b></span><span class="i18n-en">Languages <b>ZH / EN</b></span></div>
     </div>
@@ -176,12 +187,12 @@
 <section id="matrix">
   <div class="sec-no">How to read the collection</div>
   <h2 class="sec">
-    <span class="i18n-zh">机制对照:19 篇论文的分工图</span>
-    <span class="i18n-en">Mechanism matrix: how the nineteen papers divide the work</span>
+    <span class="i18n-zh">21 篇论文的机制对照</span>
+    <span class="i18n-en">Comparing mechanisms across 21 papers</span>
   </h2>
   <p class="axis">
-    <span class="i18n-zh">分类只用一个轴——<b>这项工作在「哪一层」把钱省下来</b>:注意力层内部的可见键集合(①–⑨)、模型权重与系统栈(⑩–⑰)、度量而非优化(⑱–⑲)。把「省什么、谁来决定、要不要训练」三件事横向排开,就是下面这张表。</span>
-    <span class="i18n-en">One axis decides the categories — <b>which layer the saving happens in</b>: the visible key set inside the attention layer (①–⑨), the model weights and the system stack (⑩–⑰), or measurement rather than optimization (⑱–⑲). Laying out "what is saved, who decides, does it need training" side by side gives the table below.</span>
+    <span class="i18n-zh">分类只用一个轴——<b>这项工作在「哪一层」把钱省下来</b>:注意力层内部的可见键集合(①–⑩)、模型权重与系统栈(⑪–⑲)、度量而非优化(⑳–㉑)。把「省什么、谁来决定、要不要训练」三件事横向排开,就是下面这张表。</span>
+    <span class="i18n-en">One axis decides the categories — <b>which layer the saving happens in</b>: the visible key set inside the attention layer (①–⑩), the model weights and the system stack (⑪–⑲), or measurement rather than optimization (⑳–㉑). Laying out "what is saved, who decides, does it need training" side by side gives the table below.</span>
   </p>
   <div class="matrix-wrap">
   <table class="matrix">
@@ -270,6 +281,14 @@
       </tr>
       <tr>
         <td class="num">10</td>
+        <td class="pap"><a class="i18n-zh" href="attention-kv-cache/msa2/">MiniMax Sparse Attention 2 (MSA2)</a><a class="i18n-en" href="attention-kv-cache/msa2/en.html">MiniMax Sparse Attention 2 (MSA2)</a></td>
+        <td><span class="i18n-zh">逐层 KV 缓存、索引扫描与稀疏注意力的计算开销</span><span class="i18n-en">Per-layer KV storage, index scans and sparse attention compute</span></td>
+        <td><span class="i18n-zh">128 个查询头共享 KV。16 个索引头取最大分数，提前两层选块</span><span class="i18n-en">128 query heads share KV. A max over 16 index heads selects blocks two layers ahead.</span></td>
+        <td><span class="i18n-zh">需要。训练中分阶段引入前瞻和 4× 索引键压缩</span><span class="i18n-en">Yes. Mid-training switches introduce lookahead and 4× index-key compression.</span></td>
+        <td><span class="i18n-zh">每层每 token 的 KV 为 M3 的 1/4。相对 MSA，FP8 预填充 / 解码注意力内核 TFLOP/s 为 4.48× / 8.00×</span><span class="i18n-en">One quarter of M3’s KV per token per layer. FP8 attention kernel TFLOP/s reaches 4.48× MSA in prefill and 8.00× in decode.</span></td>
+      </tr>
+      <tr>
+        <td class="num">11</td>
         <td class="pap"><a href="efficient-inference/deepseek-v41-flash/">DeepSeek-V4.1-Flash</a></td>
         <td><span class="i18n-zh">全栈:激活参数、KV cache 体积、量化位宽</span><span class="i18n-en">The whole stack: active parameters, KV-cache size, precision</span></td>
         <td><span class="i18n-zh">架构 + 缓存 + 精度协同(Causal Encoder-Decoder / CSA2 / FP4)</span><span class="i18n-en">Architecture + cache + precision together (Causal Encoder-Decoder / CSA2 / FP4)</span></td>
@@ -277,7 +296,7 @@
         <td><span class="i18n-zh">全局 KV cache 每 token 890 字节;DeepSWE v1.1 74.2;Codeforces 3471</span><span class="i18n-en">890 bytes/token global KV cache; DeepSWE v1.1 74.2; Codeforces 3471</span></td>
       </tr>
       <tr>
-        <td class="num">11</td>
+        <td class="num">12</td>
         <td class="pap"><a href="efficient-inference/reset/">ReSET</a></td>
         <td><span class="i18n-zh">NVFP4 量化带来的精度损失</span><span class="i18n-en">The accuracy lost to NVFP4 quantization</span></td>
         <td><span class="i18n-zh">按解码步骤调整 softmax 温度 + 小 M 解码内核</span><span class="i18n-en">Per-step softmax temperature + a small-M decode kernel</span></td>
@@ -285,7 +304,7 @@
         <td><span class="i18n-zh">AIME-120 +2.6(Qwen3-32B 77.5,超 BF16 的 75.8);内核 1.57–2.49×</span><span class="i18n-en">AIME-120 +2.6 (Qwen3-32B 77.5, above BF16's 75.8); kernels 1.57–2.49×</span></td>
       </tr>
       <tr>
-        <td class="num">12</td>
+        <td class="num">13</td>
         <td class="pap"><a href="efficient-inference/freetoken/">FreeToken</a></td>
         <td><span class="i18n-zh">单机显存与内存带宽瓶颈</span><span class="i18n-en">Single-machine memory and bandwidth limits</span></td>
         <td><span class="i18n-zh">带宽自适应执行</span><span class="i18n-en">Bandwidth-adaptive execution</span></td>
@@ -293,7 +312,7 @@
         <td><span class="i18n-zh">8GB 笔记本跑 35B;台式机跑 284B;单卡工作站跑 753B GLM-5.2</span><span class="i18n-en">35B on an 8GB laptop; 284B on a desktop; 753B GLM-5.2 on one workstation GPU</span></td>
       </tr>
       <tr>
-        <td class="num">13</td>
+        <td class="num">14</td>
         <td class="pap"><a href="efficient-inference/kite/">KITE / SST</a></td>
         <td><span class="i18n-zh">训练算力与 prefill 计算(扩容不延长 KV 生产路径)</span><span class="i18n-en">Training compute and prefill computation (expansion never extends the KV-producing path)</span></td>
         <td><span class="i18n-zh"><b>扩容只加在不产生 KV 的一侧</b>:Prefiller 产 KV、Decoder 读 KV(结构约束,不冻结权重)</span><span class="i18n-en"><b>Grow only the side that produces no KV</b>: a Prefiller that writes KV and a Decoder that reads it (a structural constraint, not frozen weights)</span></td>
@@ -301,7 +320,7 @@
         <td><span class="i18n-zh">67B SST prefill 活跃参数 1.12B(47B 基线 1.48B);训练损失 1.5900 最低;75:25 成本代理 −6.7% / −31.6%</span><span class="i18n-en">1.12B prefill active params for the 67B SST (vs 47B's 1.48B); lowest loss 1.5900; 75:25 cost proxy −6.7% / −31.6%</span></td>
       </tr>
       <tr>
-        <td class="num">14</td>
+        <td class="num">15</td>
         <td class="pap"><a href="efficient-inference/pp-serving/">Revisiting Pipeline Parallelism</a></td>
         <td><span class="i18n-zh">跨 stage 空转(pipeline bubble)</span><span class="i18n-en">Cross-stage idling (pipeline bubbles)</span></td>
         <td><span class="i18n-zh"><b>动态 chunk 大小 + 按负载把请求在 microbatch 间迁移</b>:greedy 反馈 / 在线延迟预测(ALP)决定每轮塞多少 token,delay scheduling 把 decode 请求从最重迁到最轻的 stage</span><span class="i18n-en"><b>Dynamic chunk sizing plus migrating requests across microbatches</b>: greedy feedback or an online latency predictor (ALP) picks how many tokens each iteration carries, and delay scheduling moves decode requests from the heaviest to the lightest stage</span></td>
@@ -309,7 +328,7 @@
         <td><span class="i18n-zh">P99 迭代时延 65.34 → 30.94 ms(2.11×);decode-heavy SLO scale 上 goodput +1.4×;SLO 达成率 TP 1.9% / PP_2048 1.6% / PP_static 92.5% / DCP_pred+DS 94.6%</span><span class="i18n-en">P99 iteration latency 65.34 → 30.94 ms (2.11×); goodput +1.4× on the decode-heavy SLO scale; SLO attainment 1.9% (TP) / 1.6% (PP_2048) / 92.5% (PP_static) / 94.6% (DCP_pred+DS)</span></td>
       </tr>
       <tr>
-        <td class="num">15</td>
+        <td class="num">16</td>
         <td class="pap"><a href="efficient-inference/star/">STAR</a></td>
         <td><span class="i18n-zh">decode 实例间随生成演化的计算与 KV 显存失衡</span><span class="i18n-en">Evolving decode compute and KV-memory imbalance across instances</span></td>
         <td><span class="i18n-zh"><b>目标 LLM 隐状态 → 8.4M MLP 连续预测剩余长度</b>,以当前与未来 token-load 方差引导 decode-to-decode 迁移,并过滤迁移成本与目标显存不安全候选</span><span class="i18n-en"><b>Target-LLM hidden states feed an 8.4M MLP that continuously predicts remaining length</b>; current and future token-load variance guides decode-to-decode migration with transfer-cost and destination-memory guards</span></td>
@@ -317,7 +336,7 @@
         <td><span class="i18n-zh">平均 MAE −49.42%;最高 2.63× goodput;P99 TPOT 最多 −75.1%;小集群轨迹 OOM 199.2 s → 0 s</span><span class="i18n-en">Average MAE −49.42%; up to 2.63× goodput; P99 TPOT down up to 75.1%; small-cluster trace OOM 199.2 s → 0 s</span></td>
       </tr>
       <tr>
-        <td class="num">16</td>
+        <td class="num">17</td>
         <td class="pap"><a href="efficient-inference/minimax-m4/">MiniMax-M4</a></td>
         <td><span class="i18n-zh">长上下文 KV HBM、Attention kernel 低效与不同 batch regime 的固定 serving 开销</span><span class="i18n-en">Long-context KV HBM, inefficient attention kernels, and fixed serving overheads across batch regimes</span></td>
         <td><span class="i18n-zh">MSA2 shared-KV MQA + 16-token blocks + 两层 lookahead;MFlashKV SSD 预取、AFD 与 persistent megakernel 按负载分工</span><span class="i18n-en">MSA2 shared-KV MQA + 16-token blocks + two-layer lookahead; MFlashKV SSD prefetch, AFD, and persistent megakernels specialize by workload</span></td>
@@ -325,7 +344,7 @@
         <td><span class="i18n-zh">2.74T 总参数 / 66B 激活;128×16=2,048 token;FP8 decode kernel 8.00×(不含 indexer/TopK);1,589 tps/chip @ 100 tps/user</span><span class="i18n-en">2.74T total / 66B active parameters; 128×16=2,048 tokens; 8.00× FP8 decode-kernel TFLOP/s (excluding indexer/TopK); 1,589 tps/chip @ 100 tps/user</span></td>
       </tr>
       <tr>
-        <td class="num">17</td>
+        <td class="num">18</td>
         <td class="pap"><a href="efficient-inference/ainfer-pd/">AInfer-PD</a></td>
         <td><span class="i18n-zh">agentic rollout 中 decode 被整段 prefill 卡住的时间,以及共享 DeepEP 状态时 D 被迫走 normal path 的通信开销</span><span class="i18n-en">Time decode spends blocked behind a whole prefill in agentic rollouts, plus D's fallback to the normal path when DeepEP state is shared</span></td>
         <td><span class="i18n-zh"><b>rank 对齐的 segment turnstile</b>在安全通信边界统一冲突 P/D collective 的跨 rank 顺序;<b>相位私有 DeepEP 协议/传输状态</b>让 normal-P 与 low-latency-D 在一个运行时并发</span><span class="i18n-en"><b>A rank-aligned segment turnstile</b> unifies the conflicting P/D collectives' cross-rank order at safe communication boundaries; <b>phase-owned DeepEP state</b> lets normal-P and low-latency-D coexist in one runtime</span></td>
@@ -333,7 +352,15 @@
         <td><span class="i18n-zh">单节点 makespan 7.1–22.5%(vs 同引擎)/ 24.8–32.9%(vs SGLang);两节点 18.0–35.3% / 18.3–31.8%;D wait 127.3→17.5 ms;live RL 17.14→14.12 h</span><span class="i18n-en">Single-node makespan 7.1–22.5% (same engine) / 24.8–32.9% (SGLang); two-node 18.0–35.3% / 18.3–31.8%; D wait 127.3→17.5 ms; live RL 17.14→14.12 h</span></td>
       </tr>
       <tr>
-        <td class="num">18</td>
+        <td class="num">19</td>
+        <td class="pap"><a class="i18n-zh" href="efficient-inference/mflashkv/">MFlashKV</a><a class="i18n-en" href="efficient-inference/mflashkv/en.html">MFlashKV</a></td>
+        <td><span class="i18n-zh">长会话的 KV 常驻显存与等待 SSD 读取的时间</span><span class="i18n-en">GPU memory for long histories and time spent waiting for SSD reads</span></td>
+        <td><span class="i18n-zh">模型提前选块。每张 GPU 跨层、跨请求共享 LRU 缓存，缺失块由 GPU 异步读回</span><span class="i18n-en">The model selects blocks early. Each GPU shares an LRU cache across layers and requests and issues asynchronous reads for misses.</span></td>
+        <td><span class="i18n-zh">需要。训练前瞻索引器和 Softmax Pool</span><span class="i18n-en">Yes. Both the lookahead indexer and Softmax Pool are trained.</span></td>
+        <td><span class="i18n-zh">相对 Janus，输出吞吐 1.5–1.8×，TPOT 中位数降低 48–52%。TPOT 中位数 ≤25 ms 时实测最高 53.8K tokens/s</span><span class="i18n-en">1.5–1.8× Janus output throughput with 48–52% lower median TPOT. Peak measured throughput at a 25 ms median TPOT target was 53.8K tokens/s.</span></td>
+      </tr>
+      <tr>
+        <td class="num">20</td>
         <td class="pap"><a href="benchmarks/mmlongembed/">MMLongEmbed</a></td>
         <td><span class="i18n-zh">—(度量,不优化)</span><span class="i18n-en">— (measures, does not optimize)</span></td>
         <td><span class="i18n-zh">基准构建:4 任务 / 8 数据集 / 8,460 查询 / 11 模型</span><span class="i18n-en">Benchmark construction: 4 tasks / 8 datasets / 8,460 queries / 11 models</span></td>
@@ -341,7 +368,7 @@
         <td><span class="i18n-zh">现役模型靠表面特征匹配"作弊";细粒度保持随长度衰退</span><span class="i18n-en">Current models "cheat" via surface matching; fine-grained retention decays with length</span></td>
       </tr>
       <tr>
-        <td class="num">19</td>
+        <td class="num">21</td>
         <td class="pap"><a href="benchmarks/longharness/">LongHarness Bench</a></td>
         <td><span class="i18n-zh">—(度量,不优化)</span><span class="i18n-en">— (measures, does not optimize)</span></td>
         <td><span class="i18n-zh">基准构建:4 任务 × 5 模型 × 5 配置,同时测准确率与成本</span><span class="i18n-en">Benchmark construction: 4 tasks × 5 models × 5 configurations, measuring accuracy and cost together</span></td>
@@ -360,8 +387,8 @@
     <span class="i18n-en">🎯 Attention &amp; KV Cache</span>
   </h2>
   <p class="axis">
-    <span class="i18n-zh">一层里「哪些 key 被看到」由谁决定。九篇按决策权排列:<b>结构/位置 → 复用已有选择(HySparse2 共享判决、Prism 共享候选池) → 复用模型自己的 Summary → 层内内容打分 → 层内学习路由 → 模型自己声明 → 不需要信号</b>;DoSA 是这一叠里的一个例外——它<b>不改变谁被看到,只改变"筛选"这件事要花多少算力</b>,用一张可证明不丢 winner 的分数上界把选择本身变成条件计算。</span>
-    <span class="i18n-en">Who decides which keys a layer sees. The nine papers run from external structure to the model itself, and finally to a deliberate refusal to decide: <b>position/structure → reuse of an existing choice (HySparse2 shares the verdict, Prism shares a candidate pool) → reuse of the model's own Summaries → in-layer content scoring → an in-layer learned router → the model's own declaration → no signal at all</b>. DoSA is the exception in this stack — it <b>does not change who is seen, only what the screening costs</b>, turning selection itself into conditional computation via a score upper bound that provably discards no winner.</span>
+    <span class="i18n-zh">十篇论文从不同角度回答<b>每层能看到哪些键、谁来决定</b>。位置规则、已有选择、摘要、内容打分和模型指令都可以参与选键。DoSA 研究筛选本身要花多少算力，MSA2 则把选块的时机提前了两层。</span>
+    <span class="i18n-en">These ten papers ask <b>who decides which keys a layer sees</b>. Selection may depend on positions, prior choices, summaries, content scores or instructions from the model. DoSA studies the cost of screening. MSA2 moves selection two layers earlier.</span>
   </p>
   <div class="cards">
 
@@ -545,6 +572,26 @@
       </div>
     </div>
 
+    <div class="pcard">
+      <span class="cat"><span class="i18n-zh">块稀疏注意力 · Shared-KV MQA · 两层前瞻 · MagiSparse</span><span class="i18n-en">Block-sparse attention · Shared-KV MQA · Two-layer lookahead · MagiSparse</span></span>
+      <h3>
+        <a class="i18n-zh" href="attention-kv-cache/msa2/">⑩ MiniMax Sparse Attention 2 (MSA2)<br><span style="font-size:14px; font-weight:600; color:var(--muted)">MiniMax-M4 如何提前两层选出要读的 KV 块</span></a>
+        <a class="i18n-en" href="attention-kv-cache/msa2/en.html">⑩ MiniMax Sparse Attention 2 (MSA2)<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Hardware-Efficient Long-Context Modeling at Frontier Scale</span></a>
+      </h3>
+      <p class="one">
+        <span class="i18n-zh">MSA2 让 128 个查询头共享一份 KV，每次读取都能服务更多计算。索引器把每 4 个索引键压成 1 个，提前两层选出最多 <b>128 个块，每块 16 个 token</b>。每层每 token 的 KV 缓存降至 MiniMax-M3 的 <b>1/4</b>。相对 MSA，FP8 预填充和解码的<b>注意力内核</b>吞吐分别达到 <b>4.48× 与 8.00×</b>，指标为有效 TFLOP/s。</span>
+        <span class="i18n-en">MSA2 shares a KV vector across 128 query heads, so each read supports more computation. It pools four index keys into one and selects up to <b>128 blocks of 16 tokens</b> two layers ahead. Per-token, per-layer KV storage falls to <b>one quarter</b> of MiniMax-M3’s. The FP8 <b>attention kernel</b> delivers <b>4.48×</b> MSA’s useful TFLOP/s in prefill and <b>8.00×</b> in decode.</span>
+      </p>
+      <div class="meta">
+        <span>2026-12</span><span><span class="i18n-zh">29 图 13 表</span><span class="i18n-en">29 figures · 13 tables</span></span><span><a href="https://github.com/MiniMax-AI/MSA/blob/main/docs/MiniMax_Sparse_Attention_v2.pdf">MiniMax PDF</a></span>
+        <span class="i18n-zh">中文精读 + 英文完整版</span><span class="i18n-en">ZH deep-read + full EN edition</span>
+      </div>
+      <div class="go">
+        <a class="i18n-zh" href="attention-kv-cache/msa2/">开始阅读 →</a>
+        <a class="i18n-en" href="attention-kv-cache/msa2/en.html">Read in English →</a>
+      </div>
+    </div>
+
   </div>
 </section>
 
@@ -555,16 +602,16 @@
     <span class="i18n-en">⚡ Efficient Inference &amp; Deployment</span>
   </h2>
   <p class="axis">
-    <span class="i18n-zh">在模型权重与系统栈上省算力与显存,按「模型 → 权重 → 系统 → 调度 → 全栈协同 → 原位 P/D 通信协调」排列:<b>整篇模型报告的架构与缓存压缩 → 量化精度与定制内核 → 服务系统与部署形态</b>,再加上扩容架构、流水线动态调度、STAR 以剩余长度预测引导 <b>decode-to-decode 迁移</b>、MiniMax-M4 将 <b>Attention、KV 布局、SSD 与 serving kernel</b> 放进同一个数据流设计,以及 AInfer-PD 用 <b>rank 对齐集合通信顺序 + 相位私有 DeepEP 状态</b>让原位 P/D 复用通信安全。</span>
-    <span class="i18n-en">Saving compute and memory in the weights and the system stack, ordered "model → weights → system → scheduling → full-stack co-design → in-place P/D communication": <b>architecture and cache compression → quantization accuracy and custom kernels → serving systems and deployment shapes</b>, followed by expansion architecture, dynamic pipeline scheduling, STAR's remaining-length-guided <b>decode-to-decode migration</b>, MiniMax-M4's unified dataflow across <b>attention, KV layout, SSD, and serving kernels</b>, and AInfer-PD's <b>rank-aligned collective ordering plus phase-owned DeepEP state</b> for communication-safe in-place P/D multiplexing.</span>
+    <span class="i18n-zh">九篇论文涵盖架构与缓存压缩、低精度内核、边缘部署、模型扩容和分布式调度。配合 MiniMax-M4 报告阅读 <b>MFlashKV</b>，可以看出 MSA2 提前给出的块编号如何让 SSD 读取与模型计算重叠。</span>
+    <span class="i18n-en">These nine papers cover architecture, cache compression, low-precision kernels, edge deployment, model scaling and distributed scheduling. Read <b>MFlashKV</b> alongside MiniMax-M4 to see how early block selection in MSA2 lets SSD reads overlap with model computation.</span>
   </p>
   <div class="cards">
 
     <div class="pcard">
       <span class="cat"><span class="i18n-zh">KV Cache 压缩 · MoE · 多模态 · 长上下文</span><span class="i18n-en">KV Cache Compression · MoE · Multimodal · Long Context</span></span>
       <h3>
-        <a class="i18n-zh" href="efficient-inference/deepseek-v41-flash/">⑩ DeepSeek-V4.1-Flash<br><span style="font-size:14px; font-weight:600; color:var(--muted)">552B 多模态 MoE 高效推理技术报告</span></a>
-        <a class="i18n-en" href="efficient-inference/deepseek-v41-flash/en.html">⑩ DeepSeek-V4.1-Flash<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Technical Report · 552B Multimodal MoE</span></a>
+        <a class="i18n-zh" href="efficient-inference/deepseek-v41-flash/">⑪ DeepSeek-V4.1-Flash<br><span style="font-size:14px; font-weight:600; color:var(--muted)">552B 多模态 MoE 高效推理技术报告</span></a>
+        <a class="i18n-en" href="efficient-inference/deepseek-v41-flash/en.html">⑪ DeepSeek-V4.1-Flash<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Technical Report · 552B Multimodal MoE</span></a>
       </h3>
       <p class="one">
         <span class="i18n-zh">DeepSeek-V4.1-Flash 技术报告:552B 多模态 MoE 用 Causal Encoder-Decoder 让 prefill 只激活 8B;CSA2 跨层 KV 复用 + FP4 量化把全局 KV Cache 压到<b>每 token 890 字节</b>(V4-Flash 的 1/4、V1 的 1/437),SWA Bounded Replay 再把持久缓存压到上代 1/8——性能反超更大的 V4-Flash:DeepSWE v1.1 <b>74.2</b>、Codeforces <b>3471</b>。</span>
@@ -583,8 +630,8 @@
     <div class="pcard">
       <span class="cat"><span class="i18n-zh">量化 · NVFP4 · 温度缩放</span><span class="i18n-en">Quantization · NVFP4 · Temperature Scaling</span></span>
       <h3>
-        <a class="i18n-zh" href="efficient-inference/reset/">⑪ ReSET<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Accurate Latency-Critical NVFP4 Reasoning</span></a>
-        <a class="i18n-en" href="efficient-inference/reset/en.html">⑪ ReSET<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Step-Aware Temperature Scaling for NVFP4 Reasoning</span></a>
+        <a class="i18n-zh" href="efficient-inference/reset/">⑫ ReSET<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Accurate Latency-Critical NVFP4 Reasoning</span></a>
+        <a class="i18n-en" href="efficient-inference/reset/en.html">⑫ ReSET<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Step-Aware Temperature Scaling for NVFP4 Reasoning</span></a>
       </h3>
       <p class="one">
         <span class="i18n-zh">NVFP4 低精度推理在延迟敏感场景的精度救星:<b>步骤感知温度缩放</b>按解码步骤动态调整 softmax 温度,不牺牲延迟地恢复量化精度。</span>
@@ -603,8 +650,8 @@
     <div class="pcard">
       <span class="cat"><span class="i18n-zh">MoE · 边缘部署 · 带宽自适应</span><span class="i18n-en">MoE · Edge Deployment · Bandwidth-Adaptive</span></span>
       <h3>
-        <a class="i18n-zh" href="efficient-inference/freetoken/">⑫ FreeToken<br><span style="font-size:14px; font-weight:600; color:var(--muted)">边缘原生的 MoE 服务系统</span></a>
-        <a class="i18n-en" href="efficient-inference/freetoken/en.html">⑫ FreeToken<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Edge-Native MoE Serving with Bandwidth-Adaptive Execution</span></a>
+        <a class="i18n-zh" href="efficient-inference/freetoken/">⑬ FreeToken<br><span style="font-size:14px; font-weight:600; color:var(--muted)">边缘原生的 MoE 服务系统</span></a>
+        <a class="i18n-en" href="efficient-inference/freetoken/en.html">⑬ FreeToken<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Edge-Native MoE Serving with Bandwidth-Adaptive Execution</span></a>
       </h3>
       <p class="one">
         <span class="i18n-zh">把个人电脑变成统一的弹性推理平台:带宽自适应执行让 <b>8GB 笔记本跑 35B</b>、台式机跑 284B、单张工作站 GPU 跑 <b>753B GLM-5.2</b>,快到能支撑真实 agent 负载。</span>
@@ -623,8 +670,8 @@
     <div class="pcard">
       <span class="cat"><span class="i18n-zh">架构扩展 · KV 复用 · Prefill/Decode 成本分离 · MoE</span><span class="i18n-en">Architecture Scaling · KV Reuse · Prefill/Decode Split · MoE</span></span>
       <h3>
-        <a class="i18n-zh" href="efficient-inference/kite/">⑬ KITE / SST<br><span style="font-size:14px; font-weight:600; color:var(--muted)">把新容量只加在"不产生 KV"的一侧</span></a>
-        <a class="i18n-en" href="efficient-inference/kite/en.html">⑬ KITE / SST<br><span style="font-size:14px; font-weight:600; color:var(--muted)">KV-Invariant Transformer Expansion</span></a>
+        <a class="i18n-zh" href="efficient-inference/kite/">⑭ KITE / SST<br><span style="font-size:14px; font-weight:600; color:var(--muted)">把新容量只加在"不产生 KV"的一侧</span></a>
+        <a class="i18n-en" href="efficient-inference/kite/en.html">⑭ KITE / SST<br><span style="font-size:14px; font-weight:600; color:var(--muted)">KV-Invariant Transformer Expansion</span></a>
       </h3>
       <p class="one">
         <span class="i18n-zh">StepFun 的扩容范式:训练期把新容量<b>只加在只读 KV 的 Decoder 塔</b>上——33.8B 源模型扩成 <b>67B MoE</b>(decode 激活 2.15B,prefill 只要 <b>1.12B</b>,比 47B 基线的 1.48B 还少)。累计训练算力对齐 47B/63B 经典 Transformer 的条件下训练损失最低(<b>1.5900</b> vs 1.6006/1.5921)、七项下游全部第一;75:25 成本代理比 47B 低 <b>6.7%</b>、比 63B 低 <b>31.6%</b>,且 prefill 占比越高越划算。全文只押一条约束:未来 KV 的产生不得依赖 Decoder 的历史状态。</span>
@@ -643,8 +690,8 @@
     <div class="pcard">
       <span class="cat"><span class="i18n-zh">流水线并行 · 动态 Chunked Prefill · 延迟预测模型 · Delay Scheduling · 在线服务</span><span class="i18n-en">Pipeline Parallelism · Dynamic Chunked-Prefill · Latency Prediction · Delay Scheduling · Online Serving</span></span>
       <h3>
-        <a class="i18n-zh" href="efficient-inference/pp-serving/">⑭ Revisiting Pipeline Parallelism<br><span style="font-size:14px; font-weight:600; color:var(--muted)">重新审视流水线并行:动态分块与跨 stage 延迟调度</span></a>
-        <a class="i18n-en" href="efficient-inference/pp-serving/en.html">⑭ Revisiting Pipeline Parallelism<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Dynamic Chunking and Cross-Stage Delay Scheduling for Online Serving</span></a>
+        <a class="i18n-zh" href="efficient-inference/pp-serving/">⑮ Revisiting Pipeline Parallelism<br><span style="font-size:14px; font-weight:600; color:var(--muted)">重新审视流水线并行:动态分块与跨 stage 延迟调度</span></a>
+        <a class="i18n-en" href="efficient-inference/pp-serving/en.html">⑮ Revisiting Pipeline Parallelism<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Dynamic Chunking and Cross-Stage Delay Scheduling for Online Serving</span></a>
       </h3>
       <p class="one">
         <span class="i18n-zh">在 4×A100(PCIe)上重审被 TP 挤到角落的流水线并行:把 pipeline bubble 拆成 <b>P-P / P-D / D-D</b> 三类,用「动态 chunk 大小」与「跨 stage 延迟调度」两条抓手分别压制。静态调好的 PP 已在 goodput 上反超 TP;DCP_pred 再把 AzureConv 的 TPOT 压 <b>35%</b>、E2E 压 31%,真实 trace 上 SLO 达成率 <b>92.5% → 94.6%</b>。</span>
@@ -663,8 +710,8 @@
     <div class="pcard">
       <span class="cat"><span class="i18n-zh">Decode 重调度 · LLM-native 长度预测 · PD 分离 · KV Cache 迁移</span><span class="i18n-en">Decode Rescheduling · LLM-native Length Prediction · PD Disaggregation · KV Migration</span></span>
       <h3>
-        <a class="i18n-zh" href="efficient-inference/star/">⑮ STAR<br><span style="font-size:14px; font-weight:600; color:var(--muted)">面向 LLM 推理的 Decode 阶段重调度</span></a>
-        <a class="i18n-en" href="efficient-inference/star/en.html">⑮ STAR<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Decode-Phase Rescheduling for LLM Inference</span></a>
+        <a class="i18n-zh" href="efficient-inference/star/">⑯ STAR<br><span style="font-size:14px; font-weight:600; color:var(--muted)">面向 LLM 推理的 Decode 阶段重调度</span></a>
+        <a class="i18n-en" href="efficient-inference/star/en.html">⑯ STAR<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Decode-Phase Rescheduling for LLM Inference</span></a>
       </h3>
       <p class="one">
         <span class="i18n-zh">用目标 LLM 最后一层、最后 token 的隐状态,以 <b>8.4M MLP</b> 持续预测剩余生成长度,再按当前与未来 token-load 方差在 decode 实例间迁移请求。平均 MAE <b>−49.42%</b>,最高 <b>2.63× goodput</b>,P99 TPOT 最多 <b>−75.1%</b>;小集群轨迹 OOM <b>199.2 s → 0 s</b>,预测版方差 0.780 ms²(Oracle 0.741)。</span>
@@ -683,8 +730,8 @@
     <div class="pcard">
       <span class="cat"><span class="i18n-zh">MSA2 · Shared-KV MQA · MFlashKV · AFD · Fast MegaEngine · DSpark</span><span class="i18n-en">MSA2 · Shared-KV MQA · MFlashKV · AFD · Fast MegaEngine · DSpark</span></span>
       <h3>
-        <a class="i18n-zh" href="efficient-inference/minimax-m4/">⑯ MiniMax-M4<br><span style="font-size:14px; font-weight:600; color:var(--muted)">算力约束下的 Attention–Storage–Serving 协同设计</span></a>
-        <a class="i18n-en" href="efficient-inference/minimax-m4/en.html">⑯ MiniMax-M4<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Scaling Model Intelligence Under Compute Constraints</span></a>
+        <a class="i18n-zh" href="efficient-inference/minimax-m4/">⑰ MiniMax-M4<br><span style="font-size:14px; font-weight:600; color:var(--muted)">算力约束下的 Attention–Storage–Serving 协同设计</span></a>
+        <a class="i18n-en" href="efficient-inference/minimax-m4/en.html">⑰ MiniMax-M4<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Scaling Model Intelligence Under Compute Constraints</span></a>
       </h3>
       <p class="one">
         <span class="i18n-zh">2.74T 总参数、66B 激活、1M context 的原生多模态 MoE。MSA2 用 <b>128:1 shared-KV MQA</b>、16-token blocks 与两层 lookahead，把稀疏选择同时变成高复用矩阵计算和可调度的 <b>4 KiB KV 页</b>；MFlashKV 提前预取 SSD 历史，AFD 与 Fast MegaEngine 分别面向并发吞吐和小 batch 低延迟。FP8 decode kernel 相对 MSA 为 <b>8.00×</b>（不含 indexer/TopK）；Ascend 950DT 报告 <b>1,589 tps/chip @ 100 tps/user</b>。</span>
@@ -703,8 +750,8 @@
     <div class="pcard">
       <span class="cat"><span class="i18n-zh">Agentic RL · Distributed MoE · In-place P/D · Collective Ordering · DeepEP</span><span class="i18n-en">Agentic RL · Distributed MoE · In-place P/D · Collective Ordering · DeepEP</span></span>
       <h3>
-        <a class="i18n-zh" href="efficient-inference/ainfer-pd/">⑰ AInfer-PD<br><span style="font-size:14px; font-weight:600; color:var(--muted)">通信安全的原位 Prefill–Decode 复用</span></a>
-        <a class="i18n-en" href="efficient-inference/ainfer-pd/en.html">⑰ AInfer-PD<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Communication-Safe In-Place P/D Multiplexing</span></a>
+        <a class="i18n-zh" href="efficient-inference/ainfer-pd/">⑱ AInfer-PD<br><span style="font-size:14px; font-weight:600; color:var(--muted)">通信安全的原位 Prefill–Decode 复用</span></a>
+        <a class="i18n-en" href="efficient-inference/ainfer-pd/en.html">⑱ AInfer-PD<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Communication-Safe In-Place P/D Multiplexing</span></a>
       </h3>
       <p class="one">
         <span class="i18n-zh">多轮 agentic RL rollout 会不断把 continuation prefill 混入正在进行的 decode。AInfer-PD 共享权重与 KV，却用 <b>rank 对齐 segment turnstile</b> 拆掉 P/D 交叉集合通信环，再以<b>相位私有 DeepEP 状态</b>让 normal-P 与 low-latency-D 并发。单节点 makespan 较同引擎降 <b>7.1–22.5%</b>、较 SGLang 降 <b>24.8–32.9%</b>；两节点 <b>18.0–35.3% / 18.3–31.8%</b>；D 平均等待 <b>127.3→17.5 ms</b>。代价：两节点 p99 TTFT 升 13.2–37.9%，live RL 为运营证据。</span>
@@ -717,6 +764,26 @@
       <div class="go">
         <a class="i18n-zh" href="efficient-inference/ainfer-pd/">开始阅读 →</a>
         <a class="i18n-en" href="efficient-inference/ainfer-pd/en.html">Read in English →</a>
+      </div>
+    </div>
+
+    <div class="pcard">
+      <span class="cat"><span class="i18n-zh">KV 卸载 · HBM 与 SSD · 预取 · GPU 异步 I/O</span><span class="i18n-en">KV offloading · HBM and SSD · Prefetching · GPU-driven I/O</span></span>
+      <h3>
+        <a class="i18n-zh" href="efficient-inference/mflashkv/">⑲ MFlashKV<br><span style="font-size:14px; font-weight:600; color:var(--muted)">如何在注意力计算前从 SSD 取回 KV</span></a>
+        <a class="i18n-en" href="efficient-inference/mflashkv/en.html">⑲ MFlashKV<br><span style="font-size:14px; font-weight:600; color:var(--muted)">LLM Model and Storage Infrastructure Co-Design for High-Performance Sparse Attention Serving</span></a>
+      </h3>
+      <p class="one">
+        <span class="i18n-zh">多轮会话的完整 KV 历史存放在 SSD。模型提前两层给出注意力实际使用的块编号，GPU 从共享 LRU 缓存查找，每个缺失块只读 <b>1 个 4 KiB 页</b>。在 MiniMax-M4 多轮负载上，输出吞吐达到 Janus 的 <b>1.5–1.8×</b>，每个输出 token 的耗时中位数降低 <b>48–52%</b>。</span>
+        <span class="i18n-en">SSDs hold the complete KV history for each session. Two layers ahead, the model identifies the blocks that attention will use. Each GPU checks its shared LRU cache and reads <b>one 4 KiB page</b> per miss. On multi-turn MiniMax-M4 workloads, MFlashKV delivers <b>1.5–1.8×</b> Janus’s output throughput with <b>48–52% lower</b> median time per output token.</span>
+      </p>
+      <div class="meta">
+        <span>2026-12</span><span><span class="i18n-zh">18 图 6 表</span><span class="i18n-en">18 figures · 6 tables</span></span><span><a href="https://github.com/MiniMax-AI/MFlashKV/blob/main/docs/MFlashKV-MiniMax.pdf">MiniMax PDF</a></span>
+        <span class="i18n-zh">中文精读 + 英文完整版</span><span class="i18n-en">ZH deep-read + full EN edition</span>
+      </div>
+      <div class="go">
+        <a class="i18n-zh" href="efficient-inference/mflashkv/">开始阅读 →</a>
+        <a class="i18n-en" href="efficient-inference/mflashkv/en.html">Read in English →</a>
       </div>
     </div>
 
@@ -738,8 +805,8 @@
     <div class="pcard">
       <span class="cat"><span class="i18n-zh">多模态 · 嵌入模型 · 长上下文</span><span class="i18n-en">Multimodal · Embeddings · Long Context</span></span>
       <h3>
-        <a class="i18n-zh" href="benchmarks/mmlongembed/">⑱ MMLongEmbed<br><span style="font-size:14px; font-weight:600; color:var(--muted)">长上下文场景下的多模态嵌入模型基准</span></a>
-        <a class="i18n-en" href="benchmarks/mmlongembed/en.html">⑱ MMLongEmbed<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Benchmarking Multimodal Embedding Models in Long-Context Scenarios</span></a>
+        <a class="i18n-zh" href="benchmarks/mmlongembed/">⑳ MMLongEmbed<br><span style="font-size:14px; font-weight:600; color:var(--muted)">长上下文场景下的多模态嵌入模型基准</span></a>
+        <a class="i18n-en" href="benchmarks/mmlongembed/en.html">⑳ MMLongEmbed<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Benchmarking Multimodal Embedding Models in Long-Context Scenarios</span></a>
       </h3>
       <p class="one">
         <span class="i18n-zh">首个专门评测多模态嵌入模型长上下文能力的基准:<b>4 个检索任务、8 个数据集、8,460 个查询、11 个模型</b>。核心发现:现役模型靠表面特征匹配"作弊",细粒度信息保持随长度衰退——"窗口大"≠"读得懂"。</span>
@@ -758,8 +825,8 @@
     <div class="pcard">
       <span class="cat"><span class="i18n-zh">Agent Harness · 长上下文推理 · 准确率–成本权衡</span><span class="i18n-en">Agent Harness · Long-Context Reasoning · Accuracy–Cost Trade-offs</span></span>
       <h3>
-        <a class="i18n-zh" href="benchmarks/longharness/">⑲ LongHarness Bench<br><span style="font-size:14px; font-weight:600; color:var(--muted)">压力测试长上下文推理的语言模型 harness</span></a>
-        <a class="i18n-en" href="benchmarks/longharness/en.html">⑲ LongHarness Bench<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Stress-Testing Language Model Harnesses for Long-Context Reasoning</span></a>
+        <a class="i18n-zh" href="benchmarks/longharness/">㉑ LongHarness Bench<br><span style="font-size:14px; font-weight:600; color:var(--muted)">压力测试长上下文推理的语言模型 harness</span></a>
+        <a class="i18n-en" href="benchmarks/longharness/en.html">㉑ LongHarness Bench<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Stress-Testing Language Model Harnesses for Long-Context Reasoning</span></a>
       </h3>
       <p class="one">
         <span class="i18n-zh">第一个把 <b>harness 本身</b>当评测对象的基准:<b>4 个信息密集任务 × 5 模型 × 5 配置</b>,同时测准确率与成本。最好的配置只到 <b>68%</b>;同等准确率成本可差 <b>12.4 倍</b>;「多推理」既不必要也不充分(RLM 92% 要 $7.23,mini-swe-agent 100% 只要 $0.583)。</span>

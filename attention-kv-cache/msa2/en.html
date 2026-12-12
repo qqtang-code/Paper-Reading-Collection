@@ -1,0 +1,1022 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MSA2 · One KV read for 128 query heads | Paper Reading</title>
+<meta name="description" content="How can a GPU stay busy on 16-token blocks, and what happens to a clue that appears only once?">
+<meta name="keywords" content="MSA2, MiniMax-M4, Shared-KV MQA, Max-Max, Softmax Pool, MagiSparse">
+<meta property="og:type" content="article">
+<meta property="og:title" content="MSA2 · One KV read for 128 query heads | Paper Reading">
+<meta property="og:description" content="How can a GPU stay busy on 16-token blocks, and what happens to a clue that appears only once?">
+<meta property="og:url" content="https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/msa2/en.html">
+<meta property="og:image" content="https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/msa2/figs/fig1.png">
+<meta name="theme-color" content="#163665">
+<link rel="canonical" href="https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/msa2/en.html">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css" integrity="sha384-5TcZemv2l/9On385z///+d7MSYlvIEw9FuZTIdZ14vJLqWphw7e7ZPuOiCHJcFCP" crossorigin="anonymous">
+<style>
+  /* ===== 图文配合精读页样式(paper-reading-html skill v2)===== */
+  :root{
+    --bg:#f6f8fb; --card:#ffffff; --ink:#1b2432; --muted:#5c6675;
+    --accent:#2f5bd9; --accent-soft:#e8edfb; --teal:#0d8a6d; --teal-soft:#e3f4ee;
+    --border:#dde3ec; --th-bg:#eef1f7; --code-bg:#f3f5f9;
+    --topbar-bg:rgba(255,255,255,.85); --shadow:0 2px 14px rgba(16,30,60,.10);
+    --hl-yellow:#fff3bf;
+  }
+  html[data-theme="dark"]{
+    --bg:#0f1420; --card:#171e2d; --ink:#e8ecf4; --muted:#9aa6ba;
+    --accent:#6e95f5; --accent-soft:#1d2a47; --teal:#3dd6ae; --teal-soft:#0f2e26;
+    --border:#26314a; --th-bg:#1c2436; --code-bg:#131a29;
+    --topbar-bg:rgba(15,20,32,.88); --shadow:0 2px 14px rgba(0,0,0,.45);
+    --hl-yellow:#4a3a10;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0; padding:0; background:var(--bg); color:var(--ink);
+       font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+       line-height:1.85; font-size:16px; transition:background .25s ease,color .25s ease}
+  .wrap{max-width:1180px; margin:0 auto; padding:0 28px}
+
+  /* 顶部常驻导航 */
+  .topbar{position:sticky; top:0; z-index:60; background:var(--topbar-bg);
+          backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+          border-bottom:1px solid var(--border); transition:background .25s ease}
+  /* 阅读进度条:贴在顶栏底边,纯 CSS transform 驱动 */
+  .topbar .progress{position:absolute; left:0; bottom:-1px; height:2px; width:100%;
+                    background:var(--accent); transform:scaleX(0); transform-origin:0 50%;
+                    opacity:.9; pointer-events:none}
+  @media print{.topbar .progress{display:none!important}}
+  .topbar .inner{max-width:1180px; margin:0 auto; padding:10px 28px; display:flex; align-items:center; gap:14px}
+  .topbar .brand{font-weight:800; font-size:15px; color:var(--ink); text-decoration:none; white-space:nowrap}
+  .topbar .brand span{color:var(--accent)}
+  .topbar .links{display:flex; gap:14px; margin-left:auto; align-items:center}
+  .topbar a.jump{font-size:13px; color:var(--muted); text-decoration:none; white-space:nowrap}
+  .topbar a.jump:hover{color:var(--accent)}
+  .theme-toggle{border:1px solid var(--border); background:var(--card); color:var(--ink);
+                border-radius:8px; padding:4px 10px; font-size:12.5px; cursor:pointer}
+  .theme-toggle:hover{border-color:var(--accent)}
+  /* 窄屏:桌面章节链接隐藏,改用可横向滚动的章节条(不占高度、无需 JS 抽屉) */
+  .topbar .linkbar{display:none}
+  @media (max-width:860px){
+    .topbar a.jump{display:none}
+    .topbar .inner{flex-wrap:wrap; gap:8px 10px; padding:9px 18px 8px}
+    .topbar .links{gap:8px}
+    .topbar .linkbar{display:flex; order:3; width:100%; gap:8px; overflow-x:auto;
+                     scrollbar-width:none; -ms-overflow-style:none; padding:2px 0 3px;
+                     margin:0; -webkit-overflow-scrolling:touch}
+    .topbar .linkbar::-webkit-scrollbar{display:none}
+    .topbar .linkbar a{flex:0 0 auto; font-size:12.5px; color:var(--muted); text-decoration:none;
+                       white-space:nowrap; padding:4px 11px; border:1px solid var(--border);
+                       border-radius:999px; background:var(--card)}
+    .topbar .linkbar a:hover,.topbar .linkbar a:focus-visible{color:var(--accent); border-color:var(--accent)}
+  }
+  @media print{.topbar .linkbar{display:none!important}}
+
+  header.hero{background:linear-gradient(135deg,#1f2c52 0%,#2f5bd9 60%,#3f7de0 100%);
+              color:#fff; padding:60px 0 52px; margin:0}
+  header.hero .kicker{font-size:13px; letter-spacing:.18em; text-transform:uppercase; opacity:.85; font-weight:600}
+  header.hero h1{font-size:33px; line-height:1.35; margin:14px 0 10px; font-weight:800}
+  header.hero .subtitle{font-size:17px; opacity:.92; max-width:900px}
+  header.hero .meta{margin-top:22px; font-size:13.5px; opacity:.9; display:flex; flex-wrap:wrap; gap:8px 22px}
+  header.hero .meta a{color:#cfe0ff; text-decoration:none}
+  .pill{display:inline-block; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.28);
+        padding:2px 12px; border-radius:999px; font-size:12.5px; margin:0 6px 6px 0}
+
+  .toc{background:var(--card); border:1px solid var(--border); border-radius:12px;
+       padding:22px 28px; margin:36px auto; max-width:900px}
+  .toc ol{margin:0; padding-left:22px; columns:2; column-gap:40px}
+  .toc li{margin:4px 0; font-size:14.5px}
+  .toc a{color:var(--accent); text-decoration:none}
+
+  section{margin:56px 0}
+  h2.sec{font-size:26px; font-weight:800; margin:0 0 6px; padding-bottom:10px; border-bottom:3px solid var(--accent); display:inline-block}
+  .sec-no{font-size:13px; color:var(--accent); font-weight:700; letter-spacing:.14em; text-transform:uppercase; margin-bottom:4px}
+  h3{font-size:19px; margin:32px 0 10px; font-weight:700}
+  h4{font-size:16.5px; margin:22px 0 8px; font-weight:700}
+  p{margin:10px 0}
+  .lead{font-size:17px; color:#38404f}
+  html[data-theme="dark"] .lead{color:#c6cedd}
+  strong{font-weight:700}
+  .muted{color:var(--muted)}
+
+  /* 术语缩略词 */
+  abbr[title]{text-decoration:underline dotted; cursor:help; text-decoration-color:var(--accent)}
+
+  .note{background:var(--accent-soft); border-left:4px solid var(--accent);
+        border-radius:0 10px 10px 0; padding:13px 20px; margin:16px 0; font-size:15px}
+  .takeaway{background:var(--teal-soft); border-left:4px solid var(--teal);
+            border-radius:0 10px 10px 0; padding:13px 20px; margin:16px 0; font-size:15px}
+  .kv{display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:14px; margin:18px 0}
+  .kv .item{background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px 18px}
+  .kv .k{font-size:12.5px; color:var(--muted); font-weight:600; letter-spacing:.04em}
+  .kv .v{font-size:16.5px; font-weight:700; margin-top:2px}
+  .kv .v small{font-weight:400; color:var(--muted); font-size:12.5px; display:block}
+
+    /* 公式:KaTeX 渲染(display 用 $$…$$,内联用反斜线括号;避免 Unicode 组合字符) */
+  .math{background:var(--code-bg); border:1px solid var(--border); border-radius:10px;
+        padding:14px 22px; margin:14px auto; max-width:820px; text-align:center;
+        overflow-x:auto}
+  .math .katex-display{margin:0}
+  .math>.katex{font-size:1.06rem}
+  p .katex, li .katex{font-size:1em}
+
+  /* 图片:等比缩放,绝不裁剪;点击看原图 */
+  figure.fig{margin:20px 0 8px; padding:0}
+  figure.fig img{display:block; margin:0 auto; max-width:100%; height:auto;
+                 border:1px solid var(--border); border-radius:8px; background:#fff; cursor:zoom-in}
+  figure.fig figcaption{margin:0; padding:9px 2px 0; border-top:1px solid var(--border);
+                        font-size:13px; line-height:1.72; color:var(--muted)}
+  figure.fig figcaption b{color:var(--ink); font-weight:600}
+  /* 中文解读是图注主体:给足字号与对比度,英文原句降为次要信息 */
+  figure.fig figcaption .zh{display:block; margin-top:5px; color:#333c4b; font-size:14px}
+  html[data-theme="dark"] figure.fig figcaption .zh{color:#cdd5e3}
+  figure.fig figcaption .pgref{display:block; margin-top:6px; font-size:11.5px; color:var(--muted); opacity:.8}
+  .zoom-hint{font-size:12px; color:var(--muted); text-align:center; margin:4px 0 0; opacity:.85}
+
+  /* lightbox 全图查看 */
+  .lightbox{position:fixed; inset:0; z-index:200; background:rgba(5,10,23,.92);
+            display:none; align-items:center; justify-content:center; flex-direction:column; padding:20px}
+  .lightbox.open{display:flex}
+  .lightbox img{max-width:96vw; max-height:86vh; object-fit:contain; border-radius:6px; background:#fff}
+  .lightbox .lb-cap{color:#dfe6f5; font-size:13.5px; margin-top:14px; max-width:900px; text-align:center}
+  .lightbox .lb-close{position:absolute; top:18px; right:28px; color:#fff; font-size:34px; line-height:1;
+                      cursor:pointer; opacity:.8; background:none; border:none}
+  .lightbox .lb-close:hover{opacity:1}
+
+  table.data{border-collapse:collapse; margin:0 auto; font-size:13.5px; line-height:1.5; background:var(--card)}
+  table.data caption{caption-side:top; text-align:left; font-weight:700; font-size:14px; padding:10px 4px; color:var(--ink)}
+  table.data th{background:var(--th-bg); border:1px solid var(--border); padding:7px 11px; font-weight:700; white-space:nowrap}
+  table.data td{border:1px solid var(--border); padding:6px 11px; text-align:center; white-space:nowrap}
+  table.data td:first-child, table.data th:first-child{text-align:left}
+  table.data.wrap td{white-space:normal; text-align:left; vertical-align:top}
+  table.data.wrap th{white-space:normal}
+  table.data.wrap td:first-child{font-weight:600}
+  table.data tr.hl td{background:#eef3ff; font-weight:700}
+  html[data-theme="dark"] table.data tr.hl td{background:#23304f}
+  table.data tbody tr:nth-child(even):not(.hl) td{background:#fafbfd}
+  html[data-theme="dark"] table.data tbody tr:nth-child(even):not(.hl) td{background:#141b29}
+  .tbl-wrap{overflow-x:auto; margin:14px 0; border-radius:10px}
+  .tbl-wrap .data{border:1px solid var(--border)}
+  .tbl-note{font-size:13.5px; color:var(--muted); margin:8px 0 14px; text-align:center}
+
+  ul.tight{margin:8px 0; padding-left:22px}
+  ul.tight li{margin:5px 0}
+
+  .back-top{position:fixed; right:26px; bottom:30px; z-index:90; width:44px; height:44px; border-radius:50%;
+            background:var(--accent); color:#fff; border:none; font-size:20px; cursor:pointer;
+            box-shadow:var(--shadow); display:none}
+  .back-top.show{display:block}
+  .back-top:hover{filter:brightness(1.1)}
+
+  footer{margin-top:70px; padding:34px 0 50px; border-top:1px solid var(--border);
+         color:var(--muted); font-size:13.5px; text-align:center}
+
+  /* 打印 */
+  @media print{
+    .topbar,.back-top,.theme-toggle,.lightbox{display:none!important}
+    body{background:#fff; color:#000}
+    figure.fig{break-inside:avoid}
+    .tbl-wrap{break-inside:avoid}
+    a{color:#000; text-decoration:none}
+  }
+  @media (max-width:760px){
+    body{font-size:15px}
+    header.hero h1{font-size:25px}
+    .toc ol{columns:1}
+    .math{font-size:14px}
+  }
+  :root{--bg:#fbfcff;--ink:#172744;--muted:#536481;--teal:#096c61;--border:#d9e1ed}
+  .wrap{max-width:986px} main.wrap{max-width:950px}
+  .topbar .inner{max-width:1160px}
+  .topbar .brand span{font-weight:500;margin-left:6px}
+  .topbar .jump[aria-current]{font-weight:650;color:var(--accent)}
+  a{color:var(--accent);text-underline-offset:.18em}
+  a:hover{text-decoration:underline}
+  .lang-toggle,.theme-toggle{border:1px solid var(--border);background:var(--card);color:var(--ink);min-height:32px;line-height:22px;border-radius:7px;padding:4px 10px;font-size:13px;cursor:pointer;text-decoration:none;font-weight:650;white-space:nowrap}
+  .theme-toggle{font-size:20px;min-width:35px;padding:3px 6px}
+  .lang-toggle:hover,.theme-toggle:hover{border-color:var(--accent);color:var(--accent)}
+  header.hero{background:linear-gradient(110deg,#122443 0%,#193660 58%,#204a82);padding:43px 0 36px}
+  header.hero.system{background:linear-gradient(110deg,#0c2439,#10394d 58%,#155269)}
+  header.hero .kicker{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;font-size:12px;color:#ddebff;letter-spacing:.11em;opacity:1}
+  header.hero .kicker a{color:inherit;text-decoration:none}
+  header.hero h1{font-size:clamp(32px,4.2vw,49px);letter-spacing:-.03em;line-height:1.21;margin:28px 0 14px;text-wrap:balance}
+  header.hero h1 small{display:block;font-size:.63em;letter-spacing:-.016em;margin-top:9px;font-weight:600}
+  header.hero .subtitle{font-size:17px;max-width:780px;line-height:1.72}
+  header.hero .meta{display:block;opacity:1;color:#dbeaff;line-height:1.55;font-size:14px;border-top:1px solid #ffffff35;padding-top:17px;margin-top:21px}
+  header.hero .meta a{font-weight:650;color:white;text-underline-offset:3px}
+  header.hero .meta .paper{font-size:15px;display:block;margin-bottom:6px}
+  .topics{margin-top:18px}.pill{color:#edf5ff;background:#ffffff0c}
+  .toc{margin:30px auto 42px;padding:22px 26px}
+  .toc h2{font-size:17px;margin:0 0 9px}
+  .toc ol{list-style:none;padding:0;counter-reset:toc}
+  .toc li{break-inside:avoid;counter-increment:toc;margin:0;padding:4px 0 4px 31px;line-height:1.55;position:relative}
+  .toc li::before{content:counter(toc,decimal-leading-zero);position:absolute;left:0;color:var(--muted);font:12px/1.9 ui-monospace,monospace}
+  .toc a:hover,.meta a:hover,.kicker a:hover{text-decoration:underline}
+  section,figure.fig{scroll-margin-top:78px}
+  section{margin:52px 0 72px}
+  h2.sec{display:block;line-height:1.38;letter-spacing:-.018em;border:0;padding:0 0 5px;margin:0 0 10px;text-wrap:balance}
+  .sec-no{margin-bottom:6px}
+  h3{line-height:1.48;margin:32px 0 10px}
+  p{margin:13px 0}
+  section p,section li,section .note,section .takeaway,figcaption{overflow-wrap:anywhere}
+  .kv{grid-template-columns:repeat(3,1fr);gap:12px}
+  .kv .item{background:var(--card);border-radius:9px;padding:16px 18px}
+  .kv .v{color:var(--accent);font-size:24px;line-height:1.4;letter-spacing:-.02em}
+  .kv .v small{margin-top:6px;letter-spacing:0;font-size:13px}
+  .note,.takeaway{border-left-width:3px;font-size:15.5px}
+  figure.fig{margin:26px auto 19px;max-width:100%}
+  .tbl-wrap:has(figure){overflow:visible;margin:0}
+  .tbl-wrap figure.fig{margin-top:24px}
+  figure.fig img{border-radius:5px}
+  figure.fig figcaption{margin-top:10px;line-height:1.55;font-size:13px}
+  figure.fig figcaption .zh,figure.fig figcaption .ex,html[data-theme="dark"] figure.fig figcaption .zh{display:block;margin-top:7px;font-size:14.5px;line-height:1.7;color:var(--ink)}
+  figure.fig figcaption .pgref{font-size:12px;opacity:1}
+  .katex{font-size:1.03em}
+  .math{padding:17px 12px}
+  .math .katex-display{font-size:1.11em}
+  .math .katex-display>.katex{display:inline-block;min-width:100%;text-align:center}
+  table.data.wrap{width:100%;max-width:100%;padding:0;font-size:14px;line-height:1.65}
+  table.data.wrap td,table.data.wrap th{text-align:left;padding:10px 13px;overflow-wrap:anywhere}
+  table.data.wrap th{vertical-align:middle}
+  .trial{border:1px solid var(--border);border-radius:10px;background:var(--card);padding:17px 22px;margin:24px auto}
+  .trial h3{font-size:17px;margin:0 0 11px}
+  .trial button{border:1px solid var(--border);background:var(--bg);min-height:36px;padding:5px 14px;font-size:14px;font-weight:650;color:var(--ink);cursor:pointer;border-radius:6px}
+  .trial button[aria-pressed="true"]{background:var(--accent);border-color:transparent;color:#fff}
+  html[data-theme="dark"] .trial button[aria-pressed="true"]{color:#0e1527}
+  .choices{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:11px 0}
+  .result{border-top:1px solid var(--border);margin-top:15px;padding-top:10px;line-height:1.7;font-size:15px}
+  .result p{margin:6px 0}.result b{color:var(--teal)}
+  .trial .tokens{font-family:ui-monospace,monospace;font-size:16px;word-spacing:0.4em}
+  .result .line{display:flex;gap:6px 24px;align-items:baseline;flex-wrap:wrap;margin-bottom:9px}
+  .line strong{font-size:18px}.trial .muted{font-size:13px}
+  .peer{margin:18px 0;border-top:1px solid var(--border);padding-top:13px;font-size:15px}
+  #lightbox .lb-cap{line-height:1.55;max-height:18vh;overflow:auto}
+  #lightbox img{max-height:72vh;cursor:zoom-in}
+  #lightbox .lb-close{background:#0f192c;border-radius:50%;width:42px;height:42px;z-index:2;top:14px;right:14px}
+  #lightbox.full{display:block;overflow:auto;padding:0}
+  #lightbox.full img{max-width:none;max-height:none;cursor:zoom-out;margin:auto}
+  #lightbox.full .lb-close{position:fixed}
+  #lightbox.full .lb-cap{display:none}
+  .back-top{right:14px;bottom:18px}
+  @media(max-width:1030px){
+    .topbar .inner{gap:8px 10px;padding:9px 18px 8px;flex-wrap:wrap}
+    .topbar .links{gap:8px}
+    .topbar a.jump{display:none}
+    .topbar .linkbar{position:relative;display:flex;order:3;width:100%;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 0 3px}
+    .topbar .linkbar a{flex:0 0 auto;font-size:12.5px;color:var(--muted);text-decoration:none;white-space:nowrap;padding:3px 11px;border:1px solid var(--border);border-radius:999px;background:var(--card)}
+    section,figure.fig{scroll-margin-top:110px}
+  }
+  @media(max-width:690px){
+    .wrap{padding:0 18px}
+    .topbar .inner{padding:8px 12px 5px}
+    .topbar .brand{font-size:14px}
+    header.hero{padding:27px 0 22px}header.hero .kicker{font-size:10px;gap:4px;letter-spacing:.06em}
+    header.hero h1{margin:18px 0 12px}header.hero h1 small{font-size:22px;line-height:1.4}
+    header.hero .meta,header.hero .meta .paper{font-size:13px}
+    header.hero .subtitle{font-size:15px}
+    .toc{margin-top:20px;padding:17px 18px}.toc li{font-size:14px}
+    section{margin:40px 0}h2.sec{font-size:23px}h3{font-size:18px}
+    .kv{grid-template-columns:1fr;gap:7px}
+    .kv .item{padding:9px 13px;display:flex;align-items:center;justify-content:space-between;gap:6px}
+    .kv .v{font-size:18px;text-align:right}.kv .v small{font-size:12px;margin-top:2px}
+    .note,.takeaway,.trial{padding:12px 14px;font-size:14.5px}
+    .trial button{padding:4px 10px} .choices{gap:5px}
+    .math{font-size:13px}
+    table.data.wrap{font-size:12.5px;table-layout:fixed}
+    table.data.wrap :is(td,th){padding:7px 5px}
+    table.data.wrap :is(td,th):first-child{width:24%}
+    table.data.wrap :is(td,th):nth-child(2){width:32%}
+    .back-top{width:35px;height:35px}
+  }
+  @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}body{transition:none}}
+  @media print{
+    :root,html[data-theme="dark"]{--ink:#000;--muted:#334;--card:white;--bg:#fff;--border:#ccc;--accent:#143d8f;--teal:#063e33;--accent-soft:#f3f7fc;--teal-soft:#f4f8f8;--th-bg:#eee;--code-bg:#f6f7f9}
+    header.hero,header.hero.system,header.hero *{color:#000!important;background:white!important}
+    header.hero{padding:0}header.hero h1{font-size:27px}
+    .lang-toggle,.zoom-hint,.choices,.back-top,.topbar,.lightbox{display:none!important}
+    .trial [hidden]{display:block}
+    .trial{break-inside:avoid}
+    table.data tbody tr:nth-child(even) td{background:white!important}
+    h2,h3,.sec-no{break-after:avoid}
+    section{margin:28px 0} body{font-size:11pt}
+    .wrap{padding:0}
+    .math{font-size:10pt;overflow:visible}
+    figure.fig img{max-height:55vh;object-fit:contain}
+  }
+</style>
+</head>
+<body id="top">
+<nav class="topbar">
+  <div class="inner">
+    <a class="brand" href="#top">MSA2<span>Deep read</span></a>
+    <div class="links">
+      <a class="jump" href="#s1">Overview</a>
+      <a class="jump" href="#s2">Shared KV</a>
+      <a class="jump" href="#s3">Scoring</a>
+      <a class="jump" href="#s4">Lookahead</a>
+      <a class="jump" href="#s5">Pooling</a>
+      <a class="jump" href="#s6">Edge cases</a>
+      <a class="jump" href="#s7">Systems</a>
+      <a class="jump" href="#s8">Assessment</a>
+      <a class="jump" href="#s9">Glossary</a>
+      <a class="lang-toggle" href="index.html" title="阅读中文版" onclick="try{localStorage.setItem('pr-lang','zh')}catch(e){}">中文</a>
+      <button class="theme-toggle" aria-label="Toggle color theme" title="Toggle color theme">◐</button>
+    </div>
+    <div class="linkbar" aria-label="Sections">
+      <a href="#s1">Overview</a>
+      <a href="#s2">Shared KV</a>
+      <a href="#s3">Scoring</a>
+      <a href="#s4">Lookahead</a>
+      <a href="#s5">Pooling</a>
+      <a href="#s6">Edge cases</a>
+      <a href="#s7">Systems</a>
+      <a href="#s8">Assessment</a>
+      <a href="#s9">Glossary</a>
+    </div>
+  </div>
+  <div class="progress" id="readProgress" aria-hidden="true"></div>
+</nav>
+<header class="hero model">
+  <div class="wrap">
+    <div class="kicker"><a href="../../index.html">← Paper Reading Collection</a><span>MiniMax-M4　/　Attention　·　52 pages</span></div>
+    <h1>MSA2<small>One KV read for 128 query heads</small></h1>
+    <div class="subtitle">How can a GPU stay busy on 16-token blocks, and what happens to a clue that appears only once?</div>
+    <div class="topics"><span class="pill">Shared-KV MQA</span><span class="pill">Max-Max</span><span class="pill">Softmax Pool</span><span class="pill">MagiSparse</span></div>
+    <div class="meta">
+    <a class="paper" href="https://github.com/MiniMax-AI/MSA/blob/main/docs/MiniMax_Sparse_Attention_v2.pdf" lang="en" target="_blank" rel="noopener">MiniMax Sparse Attention 2: Hardware-Efficient Long-Context Modeling at Frontier Scale ↗</a>
+    <span>Xunhao Lai, Vito Zhang, Yufeng Yang et al.　·　MiniMax　·　2026.12　·　<a href="https://github.com/MiniMax-AI/MSA/blob/main/docs/MiniMax_Sparse_Attention_v2.pdf">PDF</a>　·　<a href="https://github.com/MiniMax-AI/MSA">GitHub</a></span>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+<nav class="toc" aria-label="Contents">
+<h2>Contents</h2>
+<ol><li><a href="#s1">What happens to one query?</a></li>
+<li><a href="#s2">Why 128 heads can share smaller blocks</a></li>
+<li><a href="#s3">How training calibrates 16 heads for raw scoring</a></li>
+<li><a href="#s4">How early can layer n begin fetching KV?</a></li>
+<li><a href="#s5">Preserving a strong match when four keys become one</a></li>
+<li><a href="#s6">Why shifting a record by two tokens can hide it</a></li>
+<li><a href="#s7">Filling matrix tiles and keeping communication off the critical path</a></li>
+<li><a href="#s8">How much compression pays off, and what remains open?</a></li>
+<li><a href="#s9">Glossary</a></li></ol>
+</nav>
+<section id="s1">
+<div class="sec-no">01 · Overview</div>
+<h2 class="sec">What happens to one query?</h2>
+<p class="lead">Every attention layer in MiniMax-M4 makes two decisions. The index branch decides <b>which blocks to read</b>. The main branch decides <b>how much weight each token receives</b>. Keeping them separate clarifies the two compression ratios and the speed measurement.</p><div class="kv">
+<div class="item"><div class="k">Main KV elements</div><div class="v">¼<small>Per token per layer vs. MSA</small></div></div>
+<div class="item"><div class="k">Index pooling</div><div class="v">4 → 1<small>Four keys per 16-token block</small></div></div>
+<div class="item"><div class="k">FP8 attention kernel</div><div class="v">4.48× / 8.00×<small>Useful TFLOP/s vs. MSA, prefill / decode</small></div></div>
+</div>
+<p>[Organized] With a 1M-token history in the report’s binary convention, the indexer faces 65,536 blocks. It scores four representative keys per block against 16 index heads and selects 128 blocks in total. The 128 main query heads then compute attention independently over the same candidates. <b>A shared list can support different answers from every head.</b></p>
+<p>Read <a href="#fig13">the kernel comparison in Figure 13</a> alongside <a href="#fig27">the single-key diagnostic in Figure 27</a>. One measures computation rate, the other exposes retrieval errors from compression. A reproduction needs both.</p>
+<div class="note"><b>Reading conventions</b>　Numbers come from the report. [Organized] groups source material. [Estimated] and [Derived] mark calculations in these notes. Page references point to the PDF. Supplementary evidence appears next to the claim it tests.</div>
+<p class="peer">Continue with <a href="../../efficient-inference/mflashkv/en.html#s3">the MFlashKV timeline</a> to see how 16 tokens fill a 4 KiB page, then check <a href="../../efficient-inference/mflashkv/en.html#s6">the serving controls</a>.</p>
+</section>
+<section id="s2">
+<div class="sec-no">02 · Shared KV</div>
+<h2 class="sec">Why 128 heads can share smaller blocks</h2>
+<p>Imagine following one assignment through a long codebase. Only one line may matter, yet the GPU fetches an entire history block. Small blocks reduce irrelevant neighbors. The challenge is giving matrix units enough rows and columns to work with at the same time.</p>
+<p>In MSA (Lai et al., 2026), each <abbr title="Grouped-Query Attention">GQA</abbr> group of 16 query heads selected its own 128-token blocks for one KV head. To fill matrix tiles, each KV block gathered queries from several positions. With <abbr title="Multi-Query Attention">MQA</abbr> (Shazeer, 2019), a single position in MSA2 supplies 128 heads sharing one KV head and one block list. The kernel can hold these queries fixed and gather several logical 16-token blocks into a larger compute tile.</p>
+<figure class="fig" id="fig1">
+<img src="figs/fig1.png" alt="Figure 1 · Follow the Top-k arrow from the center to the right. All main heads see the same tokens but compute their own attention weights. The offset on the left determines when fetching can start.">
+<figcaption>
+<b>Figure 1:</b> <span lang="en">Overview of MSA2. Left: 2-layer lookahead, where the Index Branch of layer \(n\) reads the pre-MoE hidden states \(X'_{n-2}\). Middle: the Index Branch with Softmax Pool key compression and max-based block scoring. Right: sparse attention with shared-KV MQA over the selected blocks.</span>
+<span class="ex">Follow the Top-k arrow from the center to the right. All main heads see the same tokens but compute their own attention weights. The offset on the left determines when fetching can start.</span>
+<span class="pgref">Report p.1</span>
+</figcaption>
+</figure>
+<p class="zoom-hint">Select an exhibit to enlarge it. Select it again for native resolution. Press Esc or × to close.</p>
+<h3>One cache entry for addressing and content</h3>
+<p>Each position stores one 256-dimensional vector. In Eqs. (2)–(3), <abbr title="Rotary Position Embedding">RoPE</abbr> (Su et al., 2024) rotates 64 coordinates. The key uses all 256 to address tokens, while the value uses the remaining 192. Each head computes a causal softmax over individual selected tokens. A missed block is inaccessible to every head in this attention operation.</p>
+<div class="math">$$k_j=[R_jc_j^R,c_j^N],\quad v_j=c_j^N,\quad o_{h,i}=\sum_{j\in S_i}\mathrm{softmax}_{j\in S_i}\!\left(\frac{q_{h,i}^{\top}k_j}{\sqrt{256}}\right)v_j$$</div>
+<div class="note"><b>[estimated] Payload per query</b>　The per-layer budget is \(128\times16=2{,}048\) tokens, with fewer visible near the start. At one FP8 byte per coordinate a block carries \(16\times256=4{,}096\) bytes, or 512 KiB for a full selection. The heads reuse that payload. Actual SSD traffic also depends on cache hits and metadata.</div>
+<p><b>[estimated] Main cache per layer and token</b>　Four MSA KV heads kept K and V separately, totaling \(4\times2\times128=1{,}024\) elements. Sharing within the layer reduces that to 256 in MSA2. The index cache has its own accounting.</p>
+<h3>Testing the price of sharing at equal budgets</h3>
+<p>One vector must encode both who should retrieve it and what to return. The two jobs may compete for space. Table 1 fixes the small models at 512 cache elements per token per layer and matches compute and activated parameters. Compare separate and shared KV within each width, then compare the gaps across widths.</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table1">
+<img src="figs/table1.png" alt="Table 1 · Sharing at width 128 moves GSM8K from 35.2 to 31.6. At width 256 it moves from 34.3 to 34.8. Some narrow-head retrieval scores improve, making a single benchmark misleading.">
+<figcaption>
+<b>Table 1:</b> <span lang="en">Ablations of head dimension and intra-layer KV sharing on a small-scale model under matched compute, activated parameters, and KV cache (512 elements per token and layer): \(d_h = 128\) (\(H_q = 64\); \(H_{kv} = 2\) separate vs. 4 shared) and \(d_h = 256\) (\(H_q = 32\); \(H_{kv} = 1\) separate vs. 2 shared). The best value within each head dimension is in bold.</span>
+<span class="ex">Sharing at width 128 moves GSM8K from 35.2 to 31.6. At width 256 it moves from 34.3 to 34.8. Some narrow-head retrieval scores improve, making a single benchmark misleading.</span>
+<span class="pgref">Report p.8</span>
+</figcaption>
+</figure>
+</div>
+<p>The authors also test a different explanation. With identical keys and values, the output is a scaled gradient of log-sum-exp with respect to the query. In the initialization simulation of Appendix B.1, width 128 and 8,192 keys give a query–output cosine of 0.979. If this bias explained the lasting loss gap, removing the query direction should keep helping.</p>
+<figure class="fig" id="fig20">
+<img src="figs/fig20.png" alt="Figure 20 · All three corrections lose ground over time. At 5K steps a learned query subtraction buys 0.0026 in loss, versus a 0.0125 advantage for separate KV.">
+<figcaption>
+<b>Figure 20:</b> <span lang="en">LM-loss differences on a small-scale ablation model with \(d_h = 128\) against cumulative training tokens, relative to shared KV without correction, averaged over 100-step windows: three corrections of the query–output alignment, and separate KV at the same cache for reference. Negative values are better.</span>
+<span class="ex">All three corrections lose ground over time. At 5K steps a learned query subtraction buys 0.0026 in loss, versus a 0.0125 advantage for separate KV.</span>
+<span class="pgref">Report p.38</span>
+</figcaption>
+</figure>
+<p>At width 256 the shared-minus-separate loss difference is \(-3\times10^{-4}\) at 15K steps, consistent with a capacity bottleneck. Reusing the previous layer’s KV also saves space but leaves the reuse per read within each layer unchanged.</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table8">
+<img src="figs/table8.png" alt="Table 8 · Keeping a private current-token KV in each layer (1-SWA) shrinks the cross-layer loss gap to 0.0003. QA2 still scores 31.0 versus 39.5 for intra-layer sharing, a gap easy to miss in average loss.">
+<figcaption>
+<b>Table 8:</b> <span lang="en">Intra-layer vs. cross-layer KV sharing on a small-scale model (\(d_h = 256\), \(H_q = 32\), 512 KV elements per token and layer, matched compute and activated parameters). Separate KV (\(H_{kv} = 1\)) and Shared KV (\(H_{kv} = 2\)) from Table 1 are compared against 2-layer Layer Share (2 separate KV heads per group), with and without 1-SWA. The best value in each row is in bold.</span>
+<span class="ex">Keeping a private current-token KV in each layer (1-SWA) shrinks the cross-layer loss gap to 0.0003. QA2 still scores 31.0 versus 39.5 for intra-layer sharing, a gap easy to miss in average loss.</span>
+<span class="pgref">Report p.41</span>
+</figcaption>
+</figure>
+</div>
+<h3>Why drop 64 value coordinates?</h3>
+<p>Using a rotated key as a value carries absolute position into the residual stream. VO-RoPE (Su, 2025) applies an inverse rotation at the output to retain only relative angles. Appendix B.2 shows how low-precision storage lets rounding noise from the larger coordinate spill into the smaller one. With little spread in relative angles, the relative error can grow with the pair’s magnitude ratio.</p>
+<figure class="fig" id="fig21">
+<img src="figs/fig21.png" alt="Figure 21 · Only the final query can attend to the final key, eliminating angular averaging on that backward path. Panel (c) measures a gradient error under controlled pair imbalance, distinct from task accuracy.">
+<figcaption>
+<b>Figure 21:</b> <span lang="en">VO-RoPE numerical precision. (a) Single-pair BF16 round-trip error of the small coordinate (\(\times 10^{-3}\)), measured vs. analytical prediction. (b) Full attention: measured vs. predicted per-pair relative error (dotted: rotary-free value). (c) GPU kernels: last-token gradient (\(d\mathbf c_j\)) relative error vs. pair imbalance \(\rho\) in BF16 and MXFP8.</span>
+<span class="ex">Only the final query can attend to the final key, eliminating angular averaging on that backward path. Panel (c) measures a gradient error under controlled pair imbalance, distinct from task accuracy.</span>
+<span class="pgref">Report p.39</span>
+</figcaption>
+</figure>
+<p>With a magnitude ratio of 1,000 and a 16-token local window, the worst-pair BF16 forward error in the GPU experiment falls from 113% with VO-RoPE to 3.9% without value rotation. A small model trained on 300B tokens tests the cost of dropping those coordinates.</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table2">
+<img src="figs/table2.png" alt="Table 2 · Rotary-free values move RULER-32K multi-key retrieval from 89.3 to 82.3 and frequent-word extraction from 61.2 to 75.8. With mixed effects, the authors favor the numerically safer 192-dimensional value.">
+<figcaption>
+<b>Table 2:</b> <span lang="en">Comparison of VO-RoPE and the rotary-free value on a small-scale ablation model with \(H_q = 128\) query heads and one shared 256-dimensional key-value vector, trained for 300B tokens. The best value in each row is in bold.</span>
+<span class="ex">Rotary-free values move RULER-32K multi-key retrieval from 89.3 to 82.3 and frequent-word extraction from 61.2 to 75.8. With mixed effects, the authors favor the numerically safer 192-dimensional value.</span>
+<span class="pgref">Report p.9</span>
+</figcaption>
+</figure>
+</div>
+</section>
+<section id="s3">
+<div class="sec-no">03 · Scoring</div>
+<h2 class="sec">How training calibrates 16 heads for raw scoring</h2>
+<p>The 128 main heads can seek different evidence. MSA2 gives them 16 index query heads of width 128 and one shared index key head. For a completed history block, take each head’s highest score in that block, then the maximum over heads. A single strong match can bring in the whole block.</p>
+<div class="math">$$s_{h,j}=\frac{(q_h^I)^\top k_j^I}{\sqrt{128}},\qquad s_b=\max_h\max_{j\in B_b}s_{h,j}$$</div>
+<p>Equation (8) uses uncompressed keys. Within a head, subtracting a common <abbr title="Log-Sum-Exp">LSE</abbr> preserves ranking. Across heads, a constant increase in one head’s logits leaves its softmax unchanged yet may let that head crowd others out. Exact per-head normalization takes exponentials, and the index branch has no subsequent probability–value product to hide their latency.</p>
+<h3>What does a shared normalizer enforce?</h3>
+<p>Top-k is discrete. Each group of eight consecutive main heads ([estimated] \(128/16=8\)) supplies its mean attention probabilities on selected tokens to one index head. Both the teacher and the index input are detached. The auxiliary <abbr title="Kullback–Leibler divergence">KL</abbr> loss trains the indexer alone. This avoids a dense teacher, so blocks missed on this pass receive no direct supervision.</p>
+<figure class="fig" id="fig2">
+<img src="figs/fig2.png" alt="Figure 2 · With independent normalization each row can shift freely. The lower panel couples the heads so that a uniform shift of one head changes its share of the joint distribution.">
+<figcaption>
+<b>Figure 2:</b> <span lang="en">Multi-head Index Branch KL training with shared LSE normalization. (a) Against the same detached Main Branch teacher \(p_h\), per-head KL (\(\mathcal L_{\rm distill}\)) normalizes each head with \(L_h\), whereas shared LSE (\(\mathcal L_{\rm distill} + \mathcal L_{\rm head}\)) shares one \(\bar L\) across concatenated heads. (b) Per-head logit biases flip the maximum after softmax; shared \(\bar L\) keeps both rankings consistent.</span>
+<span class="ex">With independent normalization each row can shift freely. The lower panel couples the heads so that a uniform shift of one head changes its share of the joint distribution.</span>
+<span class="pgref">Report p.11</span>
+</figcaption>
+</figure>
+<p>Let \(L_h\) be head \(h\)’s LSE on the selected set. Equation (11) encourages equal total probability per head while leaving each head free to favor different tokens. Combining the losses replaces \(L_h\) in the kernel with one shared value (Eq. 12).</p>
+<div class="math">$$\mathcal L_{\rm KL}=\mathcal L_{\rm distill}+D_{\rm KL}\bigl(u_{16}\Vert\mathrm{softmax}(L)\bigr),\qquad \bar L=\log\!\left(\frac{1}{16}\sum_{h=1}^{16}e^{L_h}\right)$$</div>
+<div class="note"><b>[derived]</b>　The joint distribution factors into a head mass proportional to \(e^{L_h}\) and a conditional token probability \(e^{s_{h,j}-L_h}\). Multiplication cancels \(L_h\). One normalization can therefore constrain both the mass across heads and the distribution within each head. Equal LSEs guarantee equivalent rankings, but the training constraint is soft.</div>
+<h3>Which blocks change?</h3>
+<p>Table 3 compares rankings on 128K prompts across 68 layers. Rank the oracle’s 128 best blocks by mean main-branch attention mass. Score recall divides the mass of the recovered oracle blocks by the mass of that oracle set. Block change rate instead counts every block equally.</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table3">
+<img src="figs/table3.png" alt="Table 3 · Overall, 13.24% of blocks change. The rate is 0.43% for ranks 1–32 and 39.98% for ranks 97–128. Weighted recall moves from 90.68% to 90.40%, a drop of 0.28 percentage points [estimated].">
+<figcaption>
+<b>Table 3:</b> <span lang="en">Effect of omitting per-head \(\mathrm{LSE}_h\) normalization on Top-\(k\) block selection across representative shallow, middle, and deep layers on 128K-token prompts, evaluated over the 128 blocks per query. Score recall measures the Main Branch oracle attention mass captured by \(\mathcal I\) (With LSE) and \(\widehat{\mathcal I}\) (Raw Max-Max), and block change rate measures the fraction of blocks in \(\mathcal I\) not retained in \(\widehat{\mathcal I}\), both overall and within specific rank intervals.</span>
+<span class="ex">Overall, 13.24% of blocks change. The rate is 0.43% for ranks 1–32 and 39.98% for ranks 97–128. Weighted recall moves from 90.68% to 90.40%, a drop of 0.28 percentage points [estimated].</span>
+<span class="pgref">Report p.13</span>
+</figcaption>
+</figure>
+</div>
+<p>This offline comparison can miss a low-mass block carrying a unique answer. Table 4 therefore looks at downstream tasks after training small models.</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table4">
+<img src="figs/table4.png" alt="Table 4 · Raw Max-Max raises QA1 from 36.0 to 45.6 while MK moves from 83.0 to 82.8. Exact normalization has no consistent advantage across these tasks.">
+<figcaption>
+<b>Table 4:</b> <span lang="en">End-to-end comparison between exact per-head LSE normalization and exp-free raw-logit Max-Max scoring on a small-scale ablation model trained at a 32K context length. The best value in each row is in bold.</span>
+<span class="ex">Raw Max-Max raises QA1 from 36.0 to 45.6 while MK moves from 83.0 to 82.8. Exact normalization has no consistent advantage across these tasks.</span>
+<span class="pgref">Report p.14</span>
+</figcaption>
+</figure>
+</div>
+<h3>Why did a learned estimator lose out?</h3>
+<p>Appendix C tries \(\alpha_h+\beta_h\log n\) per head. Approximately standard normal logits at initialization give an exponential sum near \(ne^{1/2}\) for \(n\) visible keys. This suggests an intercept of 0.5 and slope of one. Training can change the distribution.</p>
+<figure class="fig" id="fig22">
+<img src="figs/fig22.png" alt="Figure 22 · On this 128K checkpoint the bias is +0.17 nats and RMSE is 0.64 nats. A small mean can hide position- and layer-dependent errors.">
+<figcaption>
+<b>Figure 22:</b> <span lang="en">Accuracy of the closed-form LSE estimator in nats on a 68-layer checkpoint over 128K-token prompts. (a) Estimation error vs. query position across four layer groups (shaded bands: spread across heads and prompts). (b) Error distribution over all layers, heads, and positions. (c) Per-layer bias and RMSE.</span>
+<span class="ex">On this 128K checkpoint the bias is +0.17 nats and RMSE is 0.64 nats. A small mean can hide position- and layer-dependent errors.</span>
+<span class="pgref">Report p.43</span>
+</figcaption>
+</figure>
+<div class="tbl-wrap">
+<figure class="fig" id="table9">
+<img src="figs/table9.png" alt="Table 9 · The two perplexity gaps on the 32K small model are each 0.001. Tables 9 and 4 use different baselines, so comparisons belong within each table.">
+<figcaption>
+<b>Table 9:</b> <span lang="en">End-to-end comparison between exact per-head LSE normalization and the learned log-linear LSE estimator on a small-scale ablation model trained at a 32K context length. The best value in each row is in bold.</span>
+<span class="ex">The two perplexity gaps on the 32K small model are each 0.001. Tables 9 and 4 use different baselines, so comparisons belong within each table.</span>
+<span class="pgref">Report p.43</span>
+</figcaption>
+</figure>
+</div>
+<p>A more discriminating test keeps checkpoints trained with the estimator and changes only the inference score, with and without index compression.</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table10">
+<img src="figs/table10.png" alt="Table 10 · Removing the correction raises MK from 71.8% to 74.6% without compression and from 48.0% to 55.0% with compression. The switch involves no retraining.">
+<figcaption>
+<b>Table 10:</b> <span lang="en">Training-free RULER-32K multi-key retrieval accuracy (%) on large-scale checkpoints trained with Estimated LSE, comparing Estimated LSE against raw-logit Max-Max scoring (\(\alpha_h = \beta_h = 0\)) at inference. The best value in each row is in bold.</span>
+<span class="ex">Removing the correction raises MK from 71.8% to 74.6% without compression and from 48.0% to 55.0% with compression. The switch involves no retraining.</span>
+<span class="pgref">Report p.44</span>
+</figcaption>
+</figure>
+</div>
+<figure class="fig" id="fig3">
+<img src="figs/fig3.png" alt="Figure 3 · Without cross-head control, LSE drifts nonlinearly with visible length over 100B tokens and retrieval with the estimator deteriorates. The regularized curves on the right stay more stable.">
+<figcaption>
+<b>Figure 3:</b> <span lang="en">Effect of the cross-head LSE regularizer \(\mathcal L_{\rm head}\) on large-scale training stability over 100B training tokens. (a) Index LSE versus log causal length ln \(n\) at Layers 24 and 48, where \(n\) is the number of visible keys, showing severe drift after 100B tokens without \(\mathcal L_{\rm head}\). (b) RULER-32K MK, VT, and QA accuracy with and without \(\mathcal L_{\rm head}\).</span>
+<span class="ex">Without cross-head control, LSE drifts nonlinearly with visible length over 100B tokens and retrieval with the estimator deteriorates. The regularized curves on the right stay more stable.</span>
+<span class="pgref">Report p.14</span>
+</figcaption>
+</figure>
+</section>
+<section id="s4">
+<div class="sec-no">04 · Lookahead</div>
+<h2 class="sec">How early can layer n begin fetching KV?</h2>
+<p>Selections can change every step of a long conversation, so the complete history must remain available. Moving main KV to host memory or SSD creates two serial waits if selection starts at layer entry. Attention waits first for scores and then for the selected data. Inspired by HiSparse (Xie et al., 2026), MSA2 computes the layer’s actual selection early.</p>
+<figure class="fig" id="fig4">
+<img src="figs/fig4.png" alt="Figure 4 · Trace layer n in the lower timeline. Scoring overlaps expert work and communication in layer n−2. The copy engine then moves data while layer n−1 runs.">
+<figcaption>
+<b>Figure 4:</b> <span lang="en">Decoding timeline of layer \(n\) with an offloaded KV cache. (a) Without lookahead, indexing and KV loading sit on the critical path. (b) With 2-layer lookahead (from the pre-MoE state of layer \(n\) − 2), both overlap with preceding layers.</span>
+<span class="ex">Trace layer n in the lower timeline. Scoring overlaps expert work and communication in layer n−2. The copy engine then moves data while layer n−1 runs.</span>
+<span class="pgref">Report p.15</span>
+</figcaption>
+</figure>
+<p>Take the residual after attention and before the <abbr title="Mixture of Experts">MoE</abbr> in layer \(n-2\). Layer \(n\) applies its own normalization and projections. Its main branch still reads the current input and supplies the teacher. The first two layers use their own inputs. This tap leaves two MoE blocks and one attention block before the target attention (Eq. 14).</p>
+<div class="math">$$x_n^I=\mathrm{RMSNorm}_n\!\left(\mathrm{stopgrad}(x'_{n-2})\right),\qquad n\ge 2$$</div>
+<h3>Why recompute the list?</h3>
+<p>Appendix D examines reuse across layers (Bai et al., 2026) and queries (Liu et al., 2026). First measure the fraction of the selection budget shared by two independent lists. Then check whether substituting one for the other retains every retrieval target.</p>
+<figure class="fig" id="fig23">
+<img src="figs/fig23.png" alt="Figure 23 · Darker bands cluster near the diagonal in both prefill and decode. Neighboring layers agree often, leaving room for layer-specific evidence in the differences.">
+<figcaption>
+<b>Figure 23:</b> <span lang="en">Pairwise mean Top-\(k\) overlap between layer \(a\) and layer \(b\) across query-history lengths in prefill (top) and decode (bottom). Darker colors indicate higher overlap.</span>
+<span class="ex">Darker bands cluster near the diagonal in both prefill and decode. Neighboring layers agree often, leaving room for layer-specific evidence in the differences.</span>
+<span class="pgref">Report p.44</span>
+</figcaption>
+</figure>
+<figure class="fig" id="fig24">
+<img src="figs/fig24.png" alt="Figure 24 · Overlap decreases with layer distance and history length. Even with more than 60% adjacent-layer overlap at 32K, direct reuse without training drives multi-key retrieval close to zero.">
+<figcaption>
+<b>Figure 24:</b> <span lang="en">Mean cross-layer Top-\(k\) overlap \(\mathrm{overlap}_{\rm layer}(n,m)\) as a function of query-history length for layer spans \(m\) ∈ {1, 2, 3, 4} in (a) prefill and (b) decode.</span>
+<span class="ex">Overlap decreases with layer distance and history length. Even with more than 60% adjacent-layer overlap at 32K, direct reuse without training drives multi-key retrieval close to zero.</span>
+<span class="pgref">Report p.45</span>
+</figcaption>
+</figure>
+<p>Consecutive queries in a layer also revisit much of the same history. Sharing the first query’s list saves work, but later queries cannot add the specific evidence they now need.</p>
+<figure class="fig" id="fig25">
+<img src="figs/fig25.png" alt="Figure 25 · Adjacent tokens also retain more than 60% overlap at 32K. The authors report retrieval and downstream regressions with group reuse, and a loss spike that persisted during continued training.">
+<figcaption>
+<b>Figure 25:</b> <span lang="en">Top-\(k\) selection overlap across query tokens for query spans {1, 2, 4, 8}: (a) layerwise mean Top-\(k\) overlap; (b) mean Top-\(k\) overlap as a function of anchor query-history length.</span>
+<span class="ex">Adjacent tokens also retain more than 60% overlap at 32K. The authors report retrieval and downstream regressions with group reuse, and a loss spike that persisted during continued training.</span>
+<span class="pgref">Report p.45</span>
+</figcaption>
+</figure>
+<p>Lookahead asks whether the target indexer can recover its selection from an earlier state. Figure 5(a) changes both the input and the indexer, while (c) changes only the input.</p>
+<figure class="fig" id="fig5">
+<img src="figs/fig5.png" alt="Figure 5 · All three inputs retain over 80% lookahead overlap in most layers. Within layer n−2 the post-attention state is closer to the target than the pre-attention state.">
+<figcaption>
+<b>Figure 5:</b> <span lang="en">Training-free cross-layer observations across lookahead distances: (a) cross-layer Top-\(k\) overlap \(\mathrm{overlap}_{\rm layer}(n,m)\) (\(m\) ∈ {1, 2, 3, 4}) by query-history length; (b) cosine similarity \(\mathrm{sim}(n,m)\) between \(\mathbf x_n\) and candidate state \(\widetilde{\mathbf x}_{n-m}\); (c) lookahead Top-\(k\) overlap \(\mathrm{overlap}_{\rm lookahead}(n,m)\) using layer \(n\)’s Index Branch.</span>
+<span class="ex">All three inputs retain over 80% lookahead overlap in most layers. Within layer n−2 the post-attention state is closer to the target than the pre-attention state.</span>
+<span class="pgref">Report p.16</span>
+</figcaption>
+</figure>
+<h3>How much quality does the scheduling window cost?</h3>
+<div class="tbl-wrap">
+<figure class="fig" id="table5">
+<img src="figs/table5.png" alt="Table 5 · With a training-free two-layer pre-MoE switch, trajectory perplexity moves from 1.19568 to 1.19599 while RULER-32K MK falls from 81.80% to 70.20%, a loss of 11.60 percentage points [estimated].">
+<figcaption>
+<b>Table 5:</b> <span lang="en">Training-free quality ablation of lookahead distance candidates on a large-scale model. The best value in each column is in bold.</span>
+<span class="ex">With a training-free two-layer pre-MoE switch, trajectory perplexity moves from 1.19568 to 1.19599 while RULER-32K MK falls from 81.80% to 70.20%, a loss of 11.60 percentage points [estimated].</span>
+<span class="pgref">Report p.17</span>
+</figcaption>
+</figure>
+</div>
+<p>A one-layer shift hurts MK less but puts index computation in closer competition with attention for GPU resources. The authors switch to two-layer pre-MoE at 14.5K iterations, retaining the trained projections, optimizer state, learning-rate schedule and KL coefficient.</p>
+<figure class="fig" id="fig6">
+<img src="figs/fig6.png" alt="Figure 6 · Gradient norm rises over the first 100 iterations and then recedes. The 32K task catches up at the first evaluation, and 128K MK reaches 99.8% by 17.5K iterations. Figure 6 follows continued training, while Table 5 measures an immediate switch.">
+<figcaption>
+<b>Figure 6:</b> <span lang="en">Training dynamics when switching a large-scale model to layer lookahead (\(m\) = 2, pre-MoE) at 14.5K iterations (vertical dotted line): (a) LM loss; (b) global gradient norm; (c) RULER-32K and RULER-128K multi-key (MK) retrieval accuracy.</span>
+<span class="ex">Gradient norm rises over the first 100 iterations and then recedes. The 32K task catches up at the first evaluation, and 128K MK reaches 99.8% by 17.5K iterations. Figure 6 follows continued training, while Table 5 measures an immediate switch.</span>
+<span class="pgref">Report p.17</span>
+</figcaption>
+</figure>
+<div class="takeaway"><b>Systems implication</b>　Lookahead determines the required blocks early. Meeting the deadline still depends on misses, storage queues and transfer latency. The two overlap windows in Figure 4 give concrete conditions to check in the companion <a href="../../efficient-inference/mflashkv/en.html#s3">MFlashKV</a> study.</div>
+</section>
+<section id="s5">
+<div class="sec-no">05 · Pooling</div>
+<h2 class="sec">Preserving a strong match when four keys become one</h2>
+<p>The main branch sees at most 2,048 positions per step. Finding them still requires a full history scan by the indexer. Work per query grows linearly with history length, and full-sequence prefill repeats that scan for each position. Moving it earlier changes the wait but leaves the work in place.</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table6">
+<img src="figs/table6.png" alt="Table 6 · For a fixed 16K input chunk, increasing history from 64K to 1008K raises pre-compression index time from 27.5 ms to 268.3 ms, or 16.6% to 66.0% of prefill.">
+<figcaption>
+<b>Table 6:</b> <span lang="en">Indexer prefill time and its share of total prefill time across history lengths in our large-scale model, measured with a 16K-token input chunk before index-key compression.</span>
+<span class="ex">For a fixed 16K input chunk, increasing history from 64K to 1008K raises pre-compression index time from 27.5 ms to 268.3 ms, or 16.6% to 66.0% of prefill.</span>
+<span class="pgref">Report p.18</span>
+</figcaption>
+</figure>
+</div>
+<div class="note"><b>[estimated] Reading Table 6 by subtraction</b>　Every column leaves 138.0 ms after subtracting indexing. If all index time in the last column fell to one quarter and everything else stayed fixed, the total would be \(138.0+268.3/4=205.1\) ms, about a 1.98× speedup. This hypothetical calculation illustrates the denominator. The paper’s 4× reduction applies directly to index-key storage and scoring matrix work. Top-k and full prefill have other costs.</div>
+<h3>Why averaging can hide a strong block</h3>
+<p>A dot product with the mean of four keys equals the mean of four scores. A lone strong match can be diluted by its neighbors. The authors measure entropy within oracle blocks. Normalized entropy near zero means concentration on a few positions, while one indicates uniformity.</p>
+<figure class="fig" id="fig7">
+<img src="figs/fig7.png" alt="Figure 7 · Lower entropy goes with a more negative recall change under AvgPool. The correlation is 0.87, with losses concentrated in the middle and late layers that produce sharp peaks.">
+<figcaption>
+<b>Figure 7:</b> <span lang="en">Layerwise statistics of the Index Branch: (a) normalized within-block indexer entropy; (b) score recall with original keys (Baseline) and uniform average pooling (AvgPool); (c) entropy versus recall change (AvgPool minus Baseline).</span>
+<span class="ex">Lower entropy goes with a more negative recall change under AvgPool. The correlation is 0.87, with losses concentrated in the middle and late layers that produce sharp peaks.</span>
+<span class="pgref">Report p.19</span>
+</figcaption>
+</figure>
+<p>Appendix E compares orders of operation. \(P_g\) sums token probabilities after softmax, while \(\widehat P_g\) applies softmax across windows after pooling keys with weights \(w_g\). Let \(p_g\) denote the conditional distribution inside the window. Equation (40) gives</p>
+<div class="math">$$\log\frac{P_g}{\widehat P_g}=H(w_g,p_g)+(\widehat L-L)$$</div>
+<p>The offset in parentheses is common to all windows, so cross-entropy controls relative errors. With uniform weights it equals \(\log 4+D_{\rm KL}(u\Vert p_g)\), penalizing peaked windows. Matching the within-window distribution turns cross-entropy into entropy itself and favors those peaks. Learned weights can trade off the two biases.</p>
+<h3>How to pool before future queries arrive</h3>
+<p>Each layer learns a shared probe \(\hat q\) that weights groups of four consecutive post-RoPE index keys within a document. Direction determines which keys it favors and magnitude controls concentration. A window representative is computed once and reused by future queries.</p>
+<div class="math">$$w_j=\mathrm{softmax}_{j\in W_g}\!\left(\frac{\hat q^\top k_j^I}{\sqrt{128}}\right),\qquad \bar k_g^I=\sum_{j\in W_g}w_j k_j^I$$</div>
+<figure class="fig" id="fig8">
+<img src="figs/fig8.png" alt="Figure 8 · Four keys become one on the left. On the right the teacher sums probabilities within each window and the student pools keys before scoring. Both are compared on the same windows.">
+<figcaption>
+<b>Figure 8:</b> <span lang="en">Index-key compression via Softmax Pool and window-level KL training (\(C\) = 4). (a) Within each 4-token window, AvgPool dilutes salient keys, whereas Softmax Pool uses a probe \(\hat{\mathbf q}\) to preserve window scores at 4× smaller cache. (b) Excluding the local block to prevent leakage, the detached Main Branch teacher pools after softmax to supervise the compressed student via window-level KL.</span>
+<span class="ex">Four keys become one on the left. On the right the teacher sums probabilities within each window and the student pools keys before scoring. Both are compared on the same windows.</span>
+<span class="pgref">Report p.20</span>
+</figcaption>
+</figure>
+<p>The teacher and student exclude the entire local block from the KL loss because a pooled window could span future positions. Main attention retains causal access to the local block. Exponential-free scoring applies to the historical candidate scan. Four-key pooling on cache insertion and main attention still use softmax.</p>
+<p><b>[derived] Why initialize from mean calibration queries?</b>　For a fixed window and an unknown future query, minimizing \(\mathbb E_q D_{\rm KL}(w\Vert p_g(q))\) gives \(w_j\propto\exp(\mathbb E_q\log p_{j\mid g})\). The log normalizer is common to every key in the window, and the dot product is linear in the query. Averaging queries across positions and heads therefore supplies the probe for this specific initialization objective (Eq. 41).</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table7">
+<img src="figs/table7.png" alt="Table 7 · On RULER-24K, mean initialization alone moves MK from 98.60 to 99.20 and MV from 97.65 to 96.50. These results cover the tasks and length shown here.">
+<figcaption>
+<b>Table 7:</b> <span lang="en">Training-free 4× compression exact-match accuracy on RULER-24K across 500 examples per task, with Softmax Pool initialized from the calibration query mean.</span>
+<span class="ex">On RULER-24K, mean initialization alone moves MK from 98.60 to 99.20 and MV from 97.65 to 96.50. These results cover the tasks and length shown here.</span>
+<span class="pgref">Report p.20</span>
+</figcaption>
+</figure>
+</div>
+<h3>How long does recovery take?</h3>
+<p>After the 4× switch, window-level KL updates the probe and index Q and K projections together. Figures 9 and 10 both set time zero at the switch.</p>
+<figure class="fig" id="fig9">
+<img src="figs/fig9.png" alt="Figure 9 · Language-model loss resumes its decline after a short transient. Gradient norm returns to its former level within roughly 160B training tokens.">
+<figcaption>
+<b>Figure 9:</b> <span lang="en">Training dynamics when switching to 4× Softmax Pool compression (vertical dotted line at 0 B tokens; pre-switch trajectory shown on the left): (a) LM loss; (b) global gradient norm.</span>
+<span class="ex">Language-model loss resumes its decline after a short transient. Gradient norm returns to its former level within roughly 160B training tokens.</span>
+<span class="pgref">Report p.21</span>
+</figcaption>
+</figure>
+<figure class="fig" id="fig10">
+<img src="figs/fig10.png" alt="Figure 10 · RULER-256K, RULER-512K and LongBio-512K recover within roughly 420B training tokens. MRCR-512K remains comparatively stable. The recovery interval depends on the metric.">
+<figcaption>
+<b>Figure 10:</b> <span lang="en">Long-context evaluations across 256K and 512K benchmarks when switching to 4× Softmax Pool compression (vertical dotted line at 0 B tokens; pre-switch baseline shown on the left): (a) RULER-256K average; (b) RULER-512K average; (c) LongBio-512K; (d) MRCR-512K.</span>
+<span class="ex">RULER-256K, RULER-512K and LongBio-512K recover within roughly 420B training tokens. MRCR-512K remains comparatively stable. The recovery interval depends on the metric.</span>
+<span class="pgref">Report p.21</span>
+</figcaption>
+</figure>
+<div class="takeaway"><b>[organized]</b>　A full block has 16 main KV entries and four compressed index keys. A maximum across 16 index heads and four keys gives one block score. Doubling sequence length still doubles the number of candidate blocks.</div>
+</section>
+<section id="s6">
+<div class="sec-no">06 · Edge cases</div>
+<h2 class="sec">Why shifting a record by two tokens can hide it</h2>
+<p>A multi-token clue gives the indexer several chances to find it. A single identifying token makes the company it keeps inside a pooling window especially important. Following work on position sensitivity by Zhu et al. (2026), Appendix F isolates this effect with a <abbr title="Needle in a Haystack">NIAH</abbr> test.</p>
+<figure class="fig" id="fig26">
+<img src="figs/fig26.png" alt="Figure 26 · Each record has a key, colon, value and period, one token each. Shifts of 0–7 positions turn 1,000 base prompts into 8,000 variants at 128K while preserving records, question and total length.">
+<figcaption>
+<b>Figure 26:</b> <span lang="en">Construction of the 128K phase-diagnostic NIAH benchmark. Concatenated four-token records (“key : value .”) are shifted by 0–7 tokens across fixed four-token windows, sweeping the target key (Manual) through all four window positions twice.</span>
+<span class="ex">Each record has a key, colon, value and period, one token each. Shifts of 0–7 positions turn 1,000 base prompts into 8,000 variants at 128K while preserving records, question and total length.</span>
+<span class="pgref">Report p.48</span>
+</figcaption>
+</figure>
+<p>A four-position shift returns the key to the same slot in a pooling window. A boundary effect should therefore repeat every four shifts.</p>
+<figure class="fig" id="fig27">
+<img src="figs/fig27.png" alt="Figure 27 · The same checkpoint averages 97.2% without compression and 68.2% with all 68 layers compressed. A four-position cycle also appears with the other model’s own tokenizer. The useful comparison across models is periodicity.">
+<figcaption>
+<b>Figure 27:</b> <span lang="en">Phase-diagnostic retrieval accuracy at 128K context. Both MSA2 (4× Softmax Pool) and Qwen3.8-Flash-Next (4× AvgPool, under its own tokenizer) exhibit four-token periodic fluctuations under fixed-window compression.</span>
+<span class="ex">The same checkpoint averages 97.2% without compression and 68.2% with all 68 layers compressed. A four-position cycle also appears with the other model’s own tokenizer. The useful comparison across models is periodicity.</span>
+<span class="pgref">Report p.48</span>
+</figcaption>
+</figure>
+<h3>Tracing a score in layer 12, head 1</h3>
+<p>The authors freeze the original keys and move the window boundary. The target key retains a logit of 1.99. The probe also gives substantial weight to a value token. Which record supplied that value matters.</p>
+<figure class="fig" id="fig28">
+<img src="figs/fig28.png" alt="Figure 28 · In the first two slots the target shares a window with its own positive-scoring value. In the last two, it shares one with a negative-scoring value from the prior record. Scores fall from 0.660 and 0.603 to 0.249 and 0.310.">
+<figcaption>
+<b>Figure 28:</b> <span lang="en">Window-boundary analysis for Softmax Pool on a single prompt (L12/H1) with frozen pre-compression keys. Left: raw index logits and Phase-0 pooling weights (target key in red). Right: shifting the four-token window moves the target key across positions 1–4, altering neighboring tokens and the pooled logit.</span>
+<span class="ex">In the first two slots the target shares a window with its own positive-scoring value. In the last two, it shares one with a negative-scoring value from the prior record. Scores fall from 0.660 and 0.603 to 0.249 and 0.310.</span>
+<span class="pgref">Report p.49</span>
+</figcaption>
+</figure>
+<div class="trial"><h3>Move the window around the same key</h3><p class="muted">From Figure 28, right. Keys are frozen at L12/H1. Bold type marks the target. “Own” denotes the matching record.</p><div class="choices" role="group" aria-label="Move the window around the same key"><button type="button">Slot 1</button><button type="button">Slot 2</button><button type="button">Slot 3</button><button type="button">Slot 4</button></div><div aria-live="polite"><div class="result"><div class="line"><span class="tokens"><b>target</b> : own value .</span><strong>Pooled logit 0.660</strong></div><p>Both the key and the matching value contribute positively, offsetting punctuation.</p></div><div class="result"><div class="line"><span class="tokens">. <b>target</b> : own value</span><strong>Pooled logit 0.603</strong></div><p>The previous period enters on the left. The matching value stays inside, keeping the score high.</p></div><div class="result"><div class="line"><span class="tokens">prior value . <b>target</b> :</span><strong>Pooled logit 0.249</strong></div><p>A negative value from the prior record replaces the matching value. Its 38.4% weight exceeds the key’s 37.2%.</p></div><div class="result"><div class="line"><span class="tokens">: prior value . <b>target</b></span><strong>Pooled logit 0.310</strong></div><p>At the right edge the same target faces three negative contributions from punctuation and the previous value.</p></div></div></div>
+<p><b>[estimated]</b>　For slot three, the previous record’s value contributes about \(-0.54\times0.384=-0.207\) and the target key contributes \(1.99\times0.372=0.740\). Including both punctuation marks gives the following estimate with rounded figure labels.</p>
+<div class="math">$$-0.54(0.384)-1.40(0.128)+1.99(0.372)-0.90(0.116)\approx0.249$$</div>
+<p>This example explains a score change. Selection still depends on other windows, other heads and competition near rank 128. One score cannot predict the final answer.</p>
+<h3>How much can a few uncompressed layers recover?</h3>
+<p>On a separate set of 800 prompts at 128K the authors use a 200-prompt subset for layer calibration. Each layer is tested for the gain from uncompressing it alone and the loss from compressing it alone. The five largest sums determine the intervention.</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table11">
+<img src="figs/table11.png" alt="Table 11 · Leaving L32, L21, L15, L28 and L26 uncompressed raises accuracy from 596/800 (74.50%) to 747/800 (93.38%). Fully uncompressed inference gets 756/800 (94.50%). This sample differs from Figure 27’s phase sweep.">
+<figcaption>
+<b>Table 11:</b> <span lang="en">Single-token-key NIAH accuracy with selected indexer layers left uncompressed (800 prompts, 128K context). The top five layers ranked by \(S_n = \Delta_n^+ + \Delta_n^-\) are left uncompressed at inference time.</span>
+<span class="ex">Leaving L32, L21, L15, L28 and L26 uncompressed raises accuracy from 596/800 (74.50%) to 747/800 (93.38%). Fully uncompressed inference gets 756/800 (94.50%). This sample differs from Figure 27’s phase sweep.</span>
+<span class="pgref">Report p.49</span>
+</figcaption>
+</figure>
+</div>
+<div class="note"><b>[estimated] Cost and generalization</b>　At equal lengths and precision, ignoring boundaries and metadata, index-key element count grows by a factor of \((63+5\times4)/68\approx1.221\), about 22.1% above full compression. Only index keys are counted. The 800-prompt result includes the calibration subset, leaving layer transfer to an independent test. All layers retain 4× compression by default.</div>
+<h3>Can content-based clusters protect rare keys?</h3>
+<p>Appendix G builds four centroids per 16-token block. It seeds the point farthest from the mean, adds points farthest from their nearest existing seed and runs at most eight Euclidean Lloyd iterations. A centroid lies in its cluster’s convex hull, so the maximum along a query direction cannot increase. A singleton containing the winning key preserves that peak exactly (Eq. 42).</p>
+<figure class="fig" id="fig29">
+<img src="figs/fig29.png" alt="Figure 29 · Clusters of one or two tokens make up about 23% of all centroids but almost 60% of winning representatives among competitively selected blocks. Equal-sized clusters would dilute this advantage.">
+<figcaption>
+<b>Figure 29:</b> <span lang="en">Mechanism and compression-ratio scaling of intra-block K-means clustering on RULER Multi-Key (MK): (a) cluster-size distribution across all clusters, visible block winners, and competitive Top-\(k\) winners (4× compression); (b) layerwise share of small clusters (size 1–2) along the selection path; (c) training-free RULER-32K MK accuracy across 2×, 4×, 8× compression for AvgPool and FPS L2 K-means.</span>
+<span class="ex">Clusters of one or two tokens make up about 23% of all centroids but almost 60% of winning representatives among competitively selected blocks. Equal-sized clusters would dilute this advantage.</span>
+<span class="pgref">Report p.51</span>
+</figcaption>
+</figure>
+<p>Unequal cluster sizes matter. Constraining every cluster to four members drops MK from 69.2% to 13.8% on the ablation subset. The following tables use different suites to examine compression ratios and algorithm choice.</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table12">
+<img src="figs/table12.png" alt="Table 12 · At 4× on the 32K holdout, MK scores 17.0 for average pooling, 68.0 for clustering and 79.0 without compression. Clustering falls to 53.0 at 8×, exposing a limit to outlier protection.">
+<figcaption>
+<b>Table 12:</b> <span lang="en">Training-free compression across 2×, 4×, and 8× ratios on a 32K holdout suite (685 prompts: 100 each on RULER-32K MK, MQ, CWE, QA1, QA2, and 32K-truncated HELMET HotpotQA; 85 on NQ; equal-weight macro average; same pretrained checkpoint as Figure 29c). Bold marks the higher score within each compression ratio.</span>
+<span class="ex">At 4× on the 32K holdout, MK scores 17.0 for average pooling, 68.0 for clustering and 79.0 without compression. Clustering falls to 53.0 at 8×, exposing a limit to outlier protection.</span>
+<span class="pgref">Report p.52</span>
+</figcaption>
+</figure>
+</div>
+<div class="tbl-wrap">
+<figure class="fig" id="table13">
+<img src="figs/table13.png" alt="Table 13 · On RULER-24K both 4× methods approach the baseline. Clustering requires iterations and discrete assignments. The fixed-window probe supports fused single-pass execution and further training.">
+<figcaption>
+<b>Table 13:</b> <span lang="en">Training-free 4× compression comparison on RULER-24K (exact match; 500 examples per task).</span>
+<span class="ex">On RULER-24K both 4× methods approach the baseline. Clustering requires iterations and discrete assignments. The fixed-window probe supports fused single-pass execution and further training.</span>
+<span class="pgref">Report p.52</span>
+</figcaption>
+</figure>
+</div>
+<p><b>Source check</b>　Page 51 describes all deviations from the uncompressed baseline as within 1.35 percentage points. Table 13 gives a small positive QA1 difference for Softmax Pool of \(73.40-72.00=1.40\) percentage points [estimated]. The table values are used here.</p>
+</section>
+<section id="s7">
+<div class="sec-no">07 · Systems</div>
+<h2 class="sec">Filling matrix tiles and keeping communication off the critical path</h2>
+<h3>Head count and width solve different constraints</h3>
+<p>Count a multiply-add as two operations. A query–key dot product followed by the weighted value product uses \(2(d_h+d_v)\) matrix FLOPs per head and selected token, with one exponential. When selected KV dominates memory traffic and \(G\) heads reuse the same entry, Eqs. (21)–(22) give</p>
+<div class="math">$$\frac{F_{\rm MMA}}{\mathrm{IO}}\approx\frac{2G(d_h+d_v)}{s_{\rm KV}},\qquad \frac{F_{\rm MMA}}{N_{\exp}}=2(d_h+d_v)$$</div>
+<p><b>[estimated]</b>　With \(G=128,\ d_h=256,\ d_v=192\), each exponential accompanies 896 matrix FLOPs. At 256 payload bytes per selected FP8 vector, ideal reuse gives about 448 FLOPs per byte. The first ratio measures work available to hide exponentials. The second measures work per read. Actual traffic includes queries, outputs and other overhead.</p>
+<p>Wider heads help matrix work cover exponential latency on the <abbr title="Special Function Unit">SFU</abbr> (Zadouri et al., 2026), but consume more on-chip space. Backward also needs gradients and intermediates. Additional width can force smaller tiles and reduce reuse.</p>
+<h3>Overlap in forward, combine updates in backward</h3>
+<p>Following tiled attention (Dao et al., 2022), forward gathers multiple logical 16-token blocks into contiguous on-chip tiles. Read Figure 11 vertically across matrix products, softmax and rescaling.</p>
+<figure class="fig" id="fig11">
+<img src="figs/fig11.png" alt="Figure 11 · As one tile evaluates exponentials, matrix units can process QK for the next tile or PV for the previous one. A change of normalization reference requires rescaling the running output before the final division.">
+<figcaption>
+<b>Figure 11:</b> <span lang="en">MSA2 sparse attention forward pipeline. Softmax overlaps with MMA, with output correction scheduled separately. \(P\) and \(U\) denote the unnormalized weights and output accumulator; \(\alpha\) is the softmax scale, and \(m\), \(\ell\), \(r\) are the row-wise normalization reference, denominator, and rescaling factor.</span>
+<span class="ex">As one tile evaluates exponentials, matrix units can process QK for the next tile or PV for the previous one. A change of normalization reference requires rescaling the running output before the final division.</span>
+<span class="pgref">Report p.24</span>
+</figcaption>
+</figure>
+<p>Backward fixes a query, accumulates \(dQ\) across tiles, and reconstructs probabilities from normalization statistics. Fixing a logical KV block instead would repeatedly read queries and output gradients. The inner-loop operand-read ratio in Eq. (25) is \(G/B=128/16=8\) [estimated], specific to that traffic term.</p>
+<figure class="fig" id="fig12">
+<img src="figs/fig12.png" alt="Figure 12 · Multiple queries update the same KV gradient. The kernel combines both contributions on chip, places four strided components owned by a thread at adjacent addresses for vectorized FP32 atomic updates, then restores the original layout.">
+<figcaption>
+<b>Figure 12:</b> <span lang="en">MSA2 sparse attention backward. (a) Backward pipeline. (b) Fake accumulator layout for vectorized atomic updates on four FP32 elements and postprocessing that restores the original layout. \(P\) denotes normalized probabilities, \(\delta = \mathrm{rowsum}(O\odot dO)\), and \(C_A, C_B\) are transposed KV-gradient accumulators.</span>
+<span class="ex">Multiple queries update the same KV gradient. The kernel combines both contributions on chip, places four strided components owned by a thread at adjacent addresses for vectorized FP32 atomic updates, then restores the original layout.</span>
+<span class="pgref">Report p.25</span>
+</figcaption>
+</figure>
+<p><b>[estimated]</b>　Equation (26) puts logical atomic read–modify–write traffic at \(256/(256+192)\approx57.1\%\) of separate KV. This applies to global KV-gradient accumulation alone. Total backward time includes other work.</p>
+<h3>Why 65,536 candidates remain after compression</h3>
+<p>With 1M interpreted as \(2^{20}\), dividing by 16 gives 65,536 blocks [estimated], exactly addressable by unsigned 16-bit IDs. Each ID joins an order-preserving 16-bit FP16 score code in one 32-bit key. Sampling proposes a threshold, a full scan verifies and refines it as needed, and the last selection is exact for those finite-precision scores. Earlier pooling remains approximate.</p>
+<p>KL backward also works by query. A fused kernel traverses retained blocks, reconstructs teacher and student probabilities, reduces across main heads and within windows, then computes gradients. Intermediate probabilities and score gradients stay on chip.</p>
+<figure class="fig" id="fig13">
+<img src="figs/fig13.png" alt="Figure 13 · Relative to MSA, MSA2 achieves 3.98× and 1.54× in BF16 forward and backward, then 4.48× and 8.00× in FP8 prefill and decode. The axis measures useful sparse attention TFLOP/s.">
+<figcaption>
+<b>Figure 13:</b> <span lang="en">Relative sparse attention kernel TFLOP/s across BF16 training and FP8 inference workloads for QSA, GLM DSA, DeepSeek-V4-Pro Compressed Sparse Attention (CSA), MSA, and MSA2 (MSA = 1×).</span>
+<span class="ex">Relative to MSA, MSA2 achieves 3.98× and 1.54× in BF16 forward and backward, then 4.48× and 8.00× in FP8 prefill and decode. The axis measures useful sparse attention TFLOP/s.</span>
+<span class="pgref">Report p.26</span>
+</figcaption>
+</figure>
+<div class="note"><b>Interpreting the bars</b>　Each method uses its own head configuration, and backward FLOPs include probability recomputation. Decode time requires dividing each method’s work by its throughput and accounting for indexing, experts, exposed communication and reads. Figure 13 alone cannot establish a whole-model tokens/s ratio.</div>
+<h3>How MagiSparse balances causal work</h3>
+<p>With a single KV head, the authors shard sequences through <abbr title="Context Parallelism">CP</abbr>, building MagiSparse on MagiAttention (Tao and Huang, 2025). Equal contiguous token counts concentrate long histories on a few ranks. A dispatcher assigns chunks by descending causal-mask area to the lightest rank with capacity. A topology-aware alternative keeps short documents within one node where possible.</p>
+<figure class="fig" id="fig14">
+<img src="figs/fig14.png" alt="Figure 14 · Both ranks receive 360 queries and 45,180 valid query–key pairs. Chunks of the same document reference one physical KV prefix while retaining the original causal boundaries after repacking.">
+<figcaption>
+<b>Figure 14:</b> <span lang="en">Balanced context-parallel partitioning with shared-prefix KV. (a) CP0 and CP1 each receive 360 query tokens and 45,180 valid causal query–key pairs. (b) CP1 packs four query chunks and locates their shared KV starts via fragment_indices (hatching: prefix reused by \(c_0\) and \(c_1\); squares/dots: KV starts and representative causal endpoints).</span>
+<span class="ex">Both ranks receive 360 queries and 45,180 valid query–key pairs. Chunks of the same document reference one physical KV prefix while retaining the original causal boundaries after repacking.</span>
+<span class="pgref">Report p.28</span>
+</figcaption>
+</figure>
+<p>A subtle dependency in Figure 15 is that main KV can move before Top-k finishes. Document boundaries and the causal mask determine the transfer set ahead of time, so layers can reuse the metadata and start communication early.</p>
+<figure class="fig" id="fig15">
+<img src="figs/fig15.png" alt="Figure 15 · Index keys move during main projections, and main KV moves during scoring. Backward also uses computation in the other branch to overlap history exchanges and gradient reductions.">
+<figcaption>
+<b>Figure 15:</b> <span lang="en">Communication–computation overlap between the Index Branch and Main Branch in MagiSparse: (a) forward pass overlapping index and Main KV exchanges with projections and index scoring; (b) backward pass with core-attention recomputation overlapping KV exchanges and gradient reductions with branch backward computation.</span>
+<span class="ex">Index keys move during main projections, and main KV moves during scoring. Backward also uses computation in the other branch to overlap history exchanges and gradient reductions.</span>
+<span class="pgref">Report p.29</span>
+</figcaption>
+</figure>
+<h3>A sparse query can still imply a dense rank</h3>
+<p>One rank owns many queries. Even minimum traffic must cover the union of their selected blocks. As that union approaches the visible history, waiting for Top-k to filter transfers becomes less attractive.</p>
+<figure class="fig" id="fig16">
+<img src="figs/fig16.png" alt="Figure 16 · The 200 samples at 24K illustrate how selections from many queries cover most visible blocks. The text reports coverage above 95% for sequences shorter than 100K.">
+<figcaption>
+<b>Figure 16:</b> <span lang="en">Visible-KV coverage of the per-rank Top-\(k\) union in short contexts. (a) Causal Top-\(k\) map on one CP rank (dark: forced sink/local blocks; light: indexer selections). (b) Fraction of visible KV blocks covered vs. chunk end position on 200 24K samples (lines: 68-layer mean; bands: P10–P90 across layers).</span>
+<span class="ex">The 200 samples at 24K illustrate how selections from many queries cover most visible blocks. The text reports coverage above 95% for sequences shorter than 100K.</span>
+<span class="pgref">Report p.29</span>
+</figcaption>
+</figure>
+<figure class="fig" id="fig17">
+<img src="figs/fig17.png" alt="Figure 17 · Across 1,000 packed 512K microbatches at CP=64, variable-length causal clipping saves 68.7% versus full exchange. The Top-k union could save 79.6%, an additional 10.9 percentage points of the original volume.">
+<figcaption>
+<b>Figure 17:</b> <span lang="en">Per-rank KV communication volume under CP = 64 comparing Full KV set, Varlen causal mask, and Top-\(k\) idx union (mean and P10–P90 over all layers and 1,000 512K packing microbatches). Relative to Full KV set, Varlen causal mask and Top-\(k\) idx union reduce volume by 68.7% and 79.6%, respectively.</span>
+<span class="ex">Across 1,000 packed 512K microbatches at CP=64, variable-length causal clipping saves 68.7% versus full exchange. The Top-k union could save 79.6%, an additional 10.9 percentage points of the original volume.</span>
+<span class="pgref">Report p.30</span>
+</figcaption>
+</figure>
+<p>The implementation uses precomputed mask clipping. When several ranks in one destination node need the same history, it crosses the network once and fans out locally. Gradients reduce locally before the return trip. Striping outgoing data across source-node NICs then prevents the rank holding an early prefix from delaying the step.</p>
+<figure class="fig" id="fig18">
+<img src="figs/fig18.png" alt="Figure 18 · Mean inter-node sends fall from 135.8K to 31.0K KV tokens per rank. A third stage leaves that mean intact and reduces the average busiest NIC from 51.4K to 39.2K. Dashed lines mark one batch’s maxima.">
+<figcaption>
+<b>Figure 18:</b> <span lang="en">Inter-node KV sent by each CP rank for one 512K packing microbatch from training, under direct (orange), 2-stage hierarchical (blue), and 3-stage hierarchical (green) exchange (0–60K magnified 4×). Dashed lines mark the per-rank maximums of this microbatch, dotted lines separate the eight nodes of the CP group, and across 1,000 microbatches, the average per-rank maximums are 266.9K, 51.4K, and 39.2K.</span>
+<span class="ex">Mean inter-node sends fall from 135.8K to 31.0K KV tokens per rank. A third stage leaves that mean intact and reduces the average busiest NIC from 51.4K to 39.2K. Dashed lines mark one batch’s maxima.</span>
+<span class="pgref">Report p.30</span>
+</figcaption>
+</figure>
+<div class="takeaway"><b>[organized] Two denominators</b>　The 68.7% saving uses all KV exchanges as the baseline. The 77.2% saving measures only inter-node traffic after clipping, relative to direct transfers. The percentages cannot be added. GPU copy engines inside nodes and host-initiated one-sided operations between nodes leave more compute resources available for training.</div>
+</section>
+<section id="s8">
+<div class="sec-no">08 · Assessment</div>
+<h2 class="sec">How much compression pays off, and what remains open?</h2>
+<p><b>Assessment</b>　The useful distinction is what can be shared, at which level. Heads within a layer share candidates. Across layers the indexer borrows an early representation. Each query keeps its own selection. Table 8 shows that cross-layer KV sharing can hurt multi-hop retrieval. Figures 24 and 25 show why a few unique blocks may decide the answer even when average overlap is high.</p>
+<h3>Sizing the cache from prefix reuse</h3>
+<p>Appendix A gives a serving perspective. With \(N\) cards each contributing \(M_{\rm card}\) bytes of host or SSD storage and \(s_{\rm tok}\) bytes per historical token across the model, capacity is \(K=NM_{\rm card}/s_{\rm tok}\) tokens. First sightings and prefixes that never recur limit the attainable hit rate.</p>
+<figure class="fig" id="fig19">
+<img src="figs/fig19.png" alt="Figure 19 · This is a schematic. Below the knee compression can keep active prefixes until their next use. Beyond it, additional hits are scarce. Prefix reuse here is distinct from a selected block hitting the GPU cache during decode.">
+<figcaption>
+<b>Figure 19:</b> <span lang="en">Schematic of the prefix-cache hit rate \(h\) versus the number of cached tokens \(K\). On the capacity-bound side, increasing \(K\) raises \(h\) sharply; on the diminishing-returns side, \(h\) saturates at the cold-miss ceiling \(h_\infty\) and further KV compression adds few hits while putting model quality at risk.</span>
+<span class="ex">This is a schematic. Below the knee compression can keep active prefixes until their next use. Beyond it, additional hits are scarce. Prefix reuse here is distinct from a selected block hitting the GPU cache during decode.</span>
+<span class="pgref">Report p.36</span>
+</figcaption>
+</figure>
+<p>There is a second constraint. A higher hit rate \(h\) reduces recomputation and the number of prefill cards provisioned for misses. Each remaining card must then absorb more hit traffic. For per-card prefill throughput \(\mu_p\), Eq. (28) requires</p>
+<div class="math">$$b_p=\frac{h}{1-h}\,\mu_p s_{\rm tok}\le B_{\rm io}$$</div>
+<p>The reuse curve, cache cost and effective read bandwidth all matter when deciding how much representation capacity can be retained. Figure 19 alone cannot locate the optimum for another cluster.</p>
+<div class="tbl-wrap"><table class="data wrap"><caption>Technical lineage [organized from §§2–5]</caption><thead><tr><th>Component</th><th>Work cited in the paper</th><th>MSA2 design</th></tr></thead><tbody><tr><td>Block sparsity</td><td>MSA (Lai et al., 2026)</td><td>Keep both branches and share one set of 16-token blocks per query.</td></tr><tr><td>Heads and cache</td><td>GQA (Ainslie et al., 2023), MQA (Shazeer, 2019)</td><td>One KV head serves 128 query heads with a shared key/value vector.</td></tr><tr><td>Position</td><td>RoPE (Su et al., 2024), VO-RoPE (Su, 2025)</td><td>Keep rotated dimensions in the key and read 192 unrotated ones for the value.</td></tr><tr><td>Scheduling</td><td>HiSparse (Xie et al., 2026), SparDA (Fu et al., 2026)</td><td>The target indexer makes the actual selection two layers early.</td></tr><tr><td>Kernels and parallelism</td><td>FlashAttention (Dao et al., 2022), MagiAttention (Tao and Huang, 2025)</td><td>Separate logical blocks from tiles and route visible history hierarchically.</td></tr></tbody></table></div>
+<p>Attributions follow the paper’s citations and include comparison methods. The underlying external references have not been independently verified.</p>
+<h3>Limits the authors identify</h3>
+<p>Fixed windows leave single-token keys sensitive to position. The authors suggest boundary-robust or content-adaptive compression. Appendix G shows how clustering can preserve outliers and why iterative, discrete grouping complicates cache insertion and training.</p>
+<h3>Not disclosed here, worth testing next</h3>
+<ul><li><b>End-to-end latency.</b> Match devices, batch, history and quality targets. Time indexing, main attention, expert communication and exposed reads alongside serving throughput and tail latency to connect Figure 13 to user wait time.</li><li><b>Post-compression timing.</b> Repeat Table 6 at the same six lengths with 4× compression, measuring scoring, Top-k and full prefill separately to locate the next bottleneck.</li><li><b>Layer transfer.</b> Freeze the five layers in Table 11 and test independent code identifiers, short fields and multilingual keys by window position. Record index memory and read costs too.</li><li><b>Exposed communication.</b> At 512K and 1M record bytes, slowest rank time and training step time together. Isolate the gains from clipping, coalescing and NIC balancing.</li></ul>
+<div class="takeaway"><b>Takeaway</b>　Sharing makes small blocks practical. Lookahead starts reads early. Compression reduces the work required to select those blocks. Judge them by useful compute throughput, whether reads meet their deadline and which targets retrieval still misses.</div>
+</section>
+<section id="s9">
+<div class="sec-no">09 · Glossary</div>
+<h2 class="sec">Glossary</h2>
+<div class="tbl-wrap"><table class="data wrap"><caption>Terms used in this report</caption><thead><tr><th>Term</th><th>Expansion</th><th>Role in this paper</th></tr></thead><tbody>
+<tr><td>GQA</td><td>Grouped-Query Attention</td><td>Each query group shares one KV head.</td></tr>
+<tr><td>MQA</td><td>Multi-Query Attention</td><td>All query heads share one KV head. Sharing K and V storage is a separate choice.</td></tr>
+<tr><td>RoPE</td><td>Rotary Position Embedding</td><td>Position-dependent rotations encode relative locations.</td></tr>
+<tr><td>LSE</td><td>Log-Sum-Exp</td><td>Log of the sum of exponentials, setting a head’s normalization scale.</td></tr>
+<tr><td>KL</td><td>Kullback–Leibler divergence</td><td>Measures divergence between teacher and student distributions.</td></tr>
+<tr><td>MK</td><td>Multi-Key retrieval</td><td>Retrieve the requested entries among multiple key-value pairs.</td></tr>
+<tr><td>NIAH</td><td>Needle in a Haystack</td><td>Test whether evidence placed inside a long context can be retrieved.</td></tr>
+<tr><td>MMA</td><td>Matrix Multiply-Accumulate</td><td>The matrix operation performed by GPU matrix units.</td></tr>
+<tr><td>SFU</td><td>Special Function Unit</td><td>Hardware for functions such as exponentiation.</td></tr>
+<tr><td>CP</td><td>Context Parallelism</td><td>Split the processing of one long sequence across devices.</td></tr>
+<tr><td>EP</td><td>Expert Parallelism</td><td>Place experts on different devices and route tokens between them.</td></tr>
+<tr><td>SWA</td><td>Sliding Window Attention</td><td>Restricts attention to a recent window. Table 8 uses a one-token window.</td></tr>
+<tr><td>TFLOP/s</td><td>Trillion floating-point operations per second</td><td>Figure 13 counts useful attention operations per second.</td></tr>
+</tbody></table></div>
+</section>
+</main>
+<button class="back-top" id="backTop" aria-label="Back to top">↑</button>
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Enlarged exhibit">
+  <button class="lb-close" id="lbClose" aria-label="Close">×</button>
+  <img id="lbImg" alt="">
+  <div class="lb-cap" id="lbCap"></div>
+</div>
+<footer><div class="wrap">
+<p><a href="../../index.html">Collection</a>　·　<a href="../../efficient-inference/minimax-m4/en.html">MiniMax-M4</a>　·　<a href="../../efficient-inference/mflashkv/en.html">MFlashKV</a>　·　<a href="https://github.com/MiniMax-AI/MSA/blob/main/docs/MiniMax_Sparse_Attention_v2.pdf">Original PDF</a></p>
+<p>All 29 figures and 13 tables are reproduced from the original PDF at 300 DPI with their aspect ratios preserved. Rights remain with the original holders.</p></div></footer>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js" integrity="sha384-cMkvdD8LoxVzGF/RPUKAcvmm49FQ0oxwDF3BGKtDXcEc+T1b2N+teh/OJfpU0jr6" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js" integrity="sha384-hCXGrW6PitJEwbkoStFjeJxv+fSOOQKOPbJxSfM6G5sWZjAyWhXiTIIAmQqnlLlh" crossorigin="anonymous" onload="renderMathInElement(document.body, {delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],throwOnError:false});"></script>
+<script>
+(function(){
+  // 深色模式:记忆偏好,默认跟随系统
+  var KEY = 'pr-theme';
+  function apply(t){
+    document.documentElement.setAttribute('data-theme', t);
+    try{ localStorage.setItem(KEY, t); }catch(e){}
+  }
+  var saved = null;
+  try{ saved = localStorage.getItem(KEY); }catch(e){}
+  if (!saved) saved = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  apply(saved);
+  document.querySelector('.theme-toggle').addEventListener('click', function(){
+    var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    apply(cur);
+  });
+
+  // lightbox:点击图片查看原图
+  var lb = document.getElementById('lightbox'), lbImg = document.getElementById('lbImg'), lbCap = document.getElementById('lbCap');
+  var opener;
+  function openLb(img){
+    opener=img;
+    lbImg.src = img.currentSrc || img.src;
+    lbImg.alt = img.alt || '';
+    var cap = img.closest('figure');
+    lbCap.textContent = cap ? cap.querySelector('figcaption .zh, figcaption .ex').innerText.replace(/\s+/g, ' ').trim() : '';
+    lb.classList.add('open');
+    document.getElementById('lbClose').focus({preventScroll:true});
+    document.body.style.overflow = 'hidden';
+  }
+  function closeLb(){
+    if(!lb.classList.contains('open')) return;
+    lb.classList.remove('open','full'); document.body.style.overflow = '';
+    if(opener) opener.focus({preventScroll:true});
+  }
+  lbImg.addEventListener('click',function(e){
+    var rect=lbImg.getBoundingClientRect(), fx=(e.clientX-rect.left)/rect.width, fy=(e.clientY-rect.top)/rect.height;
+    if(lb.classList.toggle('full')){
+      lb.scrollLeft=lbImg.offsetLeft+lbImg.offsetWidth*fx-lb.clientWidth/2;
+      lb.scrollTop=lbImg.offsetTop+lbImg.offsetHeight*fy-lb.clientHeight/2;
+    }
+  });
+  lb.addEventListener('keydown',function(e){
+    if(e.key==='Tab'){e.preventDefault();document.getElementById('lbClose').focus();}
+  });
+  document.querySelectorAll('figure.fig img').forEach(function(img){
+    img.tabIndex=0; img.setAttribute('role','button');
+    img.addEventListener('keydown',function(e){
+      if(e.key==='Enter'||e.key===' '){e.preventDefault();openLb(img);}
+    });
+    img.addEventListener('click', function(){ openLb(img); });
+  });
+  document.getElementById('lbClose').addEventListener('click', closeLb);
+  lb.addEventListener('click', function(e){ if (e.target === lb) closeLb(); });
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape') closeLb(); });
+
+  // 回到顶部
+  var bt = document.getElementById('backTop');
+  window.addEventListener('scroll', function(){
+    if (window.scrollY > 500) bt.classList.add('show'); else bt.classList.remove('show');
+  });
+  bt.addEventListener('click', function(){ window.scrollTo({top:0, behavior:'smooth'}); });
+
+  // 阅读进度条 + 窄屏章节条自动跟随当前小节
+  var pr = document.getElementById('readProgress');
+  var bar = document.querySelector('.topbar .linkbar');
+  var jumpLinks = bar ? [].slice.call(bar.querySelectorAll('a')) : [];
+  function syncProgress(){
+    var h = document.documentElement.scrollHeight - window.innerHeight;
+    var y = window.scrollY || document.documentElement.scrollTop;
+    if (pr) pr.style.transform = 'scaleX(' + (h > 0 ? Math.min(1, Math.max(0, y / h)) : 0) + ')';
+    if (!jumpLinks.length) return;
+    // 高亮当前小节对应 chip
+    var active = null;
+    for (var i = 0; i < jumpLinks.length; i++){
+      var t = document.getElementById(jumpLinks[i].getAttribute('href').slice(1));
+      if (t && t.getBoundingClientRect().top <= 122) active = jumpLinks[i];
+    }
+    document.querySelectorAll('.links .jump').forEach(function(a){
+      if(active && a.hash===active.hash) a.setAttribute('aria-current','location');
+      else a.removeAttribute('aria-current');
+    });
+    for (var j = 0; j < jumpLinks.length; j++){
+      if (jumpLinks[j] === active){
+        jumpLinks[j].style.color = 'var(--accent)';
+        jumpLinks[j].style.borderColor = 'var(--accent)';
+        // 让当前 chip 滚入可视区(仅窄屏条内部滚动,不影响页面)
+        if (active.offsetLeft < bar.scrollLeft ||
+            active.offsetLeft + active.offsetWidth > bar.scrollLeft + bar.clientWidth){
+          bar.scrollLeft = Math.max(0, active.offsetLeft - 16);
+        }
+      } else {
+        jumpLinks[j].style.color = '';
+        jumpLinks[j].style.borderColor = '';
+      }
+    }
+  }
+  var ticking = false;
+  window.addEventListener('scroll', function(){
+    if (!ticking){
+      ticking = true;
+      (window.requestAnimationFrame || setTimeout)(function(){ syncProgress(); ticking = false; });
+    }
+  }, {passive:true});
+  window.addEventListener('resize', syncProgress);
+  syncProgress();
+  document.querySelectorAll('.trial').forEach(function(group){
+    var choices=group.querySelectorAll('button'), results=group.querySelectorAll('.result');
+    function choose(i){
+      choices.forEach(function(btn,j){btn.setAttribute('aria-pressed',String(i===j));results[j].hidden=i!==j;});
+    }
+    choices.forEach(function(b,i){b.addEventListener('click',function(){choose(i);});});
+    choose(0);
+  });
+  document.querySelector('.lang-toggle').addEventListener('click',function(){
+    var section=document.querySelector('.links .jump[aria-current]');
+    if(section) this.hash=section.hash;
+  });
+})();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,1022 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MSA2 · 让 128 个头共用一次读取 | 论文精读</title>
+<meta name="description" content="把长历史切成 16 个 token 一块，怎样让 GPU 一次算够，又让索引器记住只出现过一次的线索？">
+<meta name="keywords" content="MSA2, MiniMax-M4, Shared-KV MQA, Max-Max, Softmax Pool, MagiSparse">
+<meta property="og:type" content="article">
+<meta property="og:title" content="MSA2 · 让 128 个头共用一次读取 | 论文精读">
+<meta property="og:description" content="把长历史切成 16 个 token 一块，怎样让 GPU 一次算够，又让索引器记住只出现过一次的线索？">
+<meta property="og:url" content="https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/msa2/">
+<meta property="og:image" content="https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/msa2/figs/fig1.png">
+<meta name="theme-color" content="#163665">
+<link rel="canonical" href="https://qqtang-code.github.io/Paper-Reading-Collection/attention-kv-cache/msa2/">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css" integrity="sha384-5TcZemv2l/9On385z///+d7MSYlvIEw9FuZTIdZ14vJLqWphw7e7ZPuOiCHJcFCP" crossorigin="anonymous">
+<style>
+  /* ===== 图文配合精读页样式(paper-reading-html skill v2)===== */
+  :root{
+    --bg:#f6f8fb; --card:#ffffff; --ink:#1b2432; --muted:#5c6675;
+    --accent:#2f5bd9; --accent-soft:#e8edfb; --teal:#0d8a6d; --teal-soft:#e3f4ee;
+    --border:#dde3ec; --th-bg:#eef1f7; --code-bg:#f3f5f9;
+    --topbar-bg:rgba(255,255,255,.85); --shadow:0 2px 14px rgba(16,30,60,.10);
+    --hl-yellow:#fff3bf;
+  }
+  html[data-theme="dark"]{
+    --bg:#0f1420; --card:#171e2d; --ink:#e8ecf4; --muted:#9aa6ba;
+    --accent:#6e95f5; --accent-soft:#1d2a47; --teal:#3dd6ae; --teal-soft:#0f2e26;
+    --border:#26314a; --th-bg:#1c2436; --code-bg:#131a29;
+    --topbar-bg:rgba(15,20,32,.88); --shadow:0 2px 14px rgba(0,0,0,.45);
+    --hl-yellow:#4a3a10;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0; padding:0; background:var(--bg); color:var(--ink);
+       font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+       line-height:1.85; font-size:16px; transition:background .25s ease,color .25s ease}
+  .wrap{max-width:1180px; margin:0 auto; padding:0 28px}
+
+  /* 顶部常驻导航 */
+  .topbar{position:sticky; top:0; z-index:60; background:var(--topbar-bg);
+          backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+          border-bottom:1px solid var(--border); transition:background .25s ease}
+  /* 阅读进度条:贴在顶栏底边,纯 CSS transform 驱动 */
+  .topbar .progress{position:absolute; left:0; bottom:-1px; height:2px; width:100%;
+                    background:var(--accent); transform:scaleX(0); transform-origin:0 50%;
+                    opacity:.9; pointer-events:none}
+  @media print{.topbar .progress{display:none!important}}
+  .topbar .inner{max-width:1180px; margin:0 auto; padding:10px 28px; display:flex; align-items:center; gap:14px}
+  .topbar .brand{font-weight:800; font-size:15px; color:var(--ink); text-decoration:none; white-space:nowrap}
+  .topbar .brand span{color:var(--accent)}
+  .topbar .links{display:flex; gap:14px; margin-left:auto; align-items:center}
+  .topbar a.jump{font-size:13px; color:var(--muted); text-decoration:none; white-space:nowrap}
+  .topbar a.jump:hover{color:var(--accent)}
+  .theme-toggle{border:1px solid var(--border); background:var(--card); color:var(--ink);
+                border-radius:8px; padding:4px 10px; font-size:12.5px; cursor:pointer}
+  .theme-toggle:hover{border-color:var(--accent)}
+  /* 窄屏:桌面章节链接隐藏,改用可横向滚动的章节条(不占高度、无需 JS 抽屉) */
+  .topbar .linkbar{display:none}
+  @media (max-width:860px){
+    .topbar a.jump{display:none}
+    .topbar .inner{flex-wrap:wrap; gap:8px 10px; padding:9px 18px 8px}
+    .topbar .links{gap:8px}
+    .topbar .linkbar{display:flex; order:3; width:100%; gap:8px; overflow-x:auto;
+                     scrollbar-width:none; -ms-overflow-style:none; padding:2px 0 3px;
+                     margin:0; -webkit-overflow-scrolling:touch}
+    .topbar .linkbar::-webkit-scrollbar{display:none}
+    .topbar .linkbar a{flex:0 0 auto; font-size:12.5px; color:var(--muted); text-decoration:none;
+                       white-space:nowrap; padding:4px 11px; border:1px solid var(--border);
+                       border-radius:999px; background:var(--card)}
+    .topbar .linkbar a:hover,.topbar .linkbar a:focus-visible{color:var(--accent); border-color:var(--accent)}
+  }
+  @media print{.topbar .linkbar{display:none!important}}
+
+  header.hero{background:linear-gradient(135deg,#1f2c52 0%,#2f5bd9 60%,#3f7de0 100%);
+              color:#fff; padding:60px 0 52px; margin:0}
+  header.hero .kicker{font-size:13px; letter-spacing:.18em; text-transform:uppercase; opacity:.85; font-weight:600}
+  header.hero h1{font-size:33px; line-height:1.35; margin:14px 0 10px; font-weight:800}
+  header.hero .subtitle{font-size:17px; opacity:.92; max-width:900px}
+  header.hero .meta{margin-top:22px; font-size:13.5px; opacity:.9; display:flex; flex-wrap:wrap; gap:8px 22px}
+  header.hero .meta a{color:#cfe0ff; text-decoration:none}
+  .pill{display:inline-block; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.28);
+        padding:2px 12px; border-radius:999px; font-size:12.5px; margin:0 6px 6px 0}
+
+  .toc{background:var(--card); border:1px solid var(--border); border-radius:12px;
+       padding:22px 28px; margin:36px auto; max-width:900px}
+  .toc ol{margin:0; padding-left:22px; columns:2; column-gap:40px}
+  .toc li{margin:4px 0; font-size:14.5px}
+  .toc a{color:var(--accent); text-decoration:none}
+
+  section{margin:56px 0}
+  h2.sec{font-size:26px; font-weight:800; margin:0 0 6px; padding-bottom:10px; border-bottom:3px solid var(--accent); display:inline-block}
+  .sec-no{font-size:13px; color:var(--accent); font-weight:700; letter-spacing:.14em; text-transform:uppercase; margin-bottom:4px}
+  h3{font-size:19px; margin:32px 0 10px; font-weight:700}
+  h4{font-size:16.5px; margin:22px 0 8px; font-weight:700}
+  p{margin:10px 0}
+  .lead{font-size:17px; color:#38404f}
+  html[data-theme="dark"] .lead{color:#c6cedd}
+  strong{font-weight:700}
+  .muted{color:var(--muted)}
+
+  /* 术语缩略词 */
+  abbr[title]{text-decoration:underline dotted; cursor:help; text-decoration-color:var(--accent)}
+
+  .note{background:var(--accent-soft); border-left:4px solid var(--accent);
+        border-radius:0 10px 10px 0; padding:13px 20px; margin:16px 0; font-size:15px}
+  .takeaway{background:var(--teal-soft); border-left:4px solid var(--teal);
+            border-radius:0 10px 10px 0; padding:13px 20px; margin:16px 0; font-size:15px}
+  .kv{display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:14px; margin:18px 0}
+  .kv .item{background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px 18px}
+  .kv .k{font-size:12.5px; color:var(--muted); font-weight:600; letter-spacing:.04em}
+  .kv .v{font-size:16.5px; font-weight:700; margin-top:2px}
+  .kv .v small{font-weight:400; color:var(--muted); font-size:12.5px; display:block}
+
+    /* 公式:KaTeX 渲染(display 用 $$…$$,内联用反斜线括号;避免 Unicode 组合字符) */
+  .math{background:var(--code-bg); border:1px solid var(--border); border-radius:10px;
+        padding:14px 22px; margin:14px auto; max-width:820px; text-align:center;
+        overflow-x:auto}
+  .math .katex-display{margin:0}
+  .math>.katex{font-size:1.06rem}
+  p .katex, li .katex{font-size:1em}
+
+  /* 图片:等比缩放,绝不裁剪;点击看原图 */
+  figure.fig{margin:20px 0 8px; padding:0}
+  figure.fig img{display:block; margin:0 auto; max-width:100%; height:auto;
+                 border:1px solid var(--border); border-radius:8px; background:#fff; cursor:zoom-in}
+  figure.fig figcaption{margin:0; padding:9px 2px 0; border-top:1px solid var(--border);
+                        font-size:13px; line-height:1.72; color:var(--muted)}
+  figure.fig figcaption b{color:var(--ink); font-weight:600}
+  /* 中文解读是图注主体:给足字号与对比度,英文原句降为次要信息 */
+  figure.fig figcaption .zh{display:block; margin-top:5px; color:#333c4b; font-size:14px}
+  html[data-theme="dark"] figure.fig figcaption .zh{color:#cdd5e3}
+  figure.fig figcaption .pgref{display:block; margin-top:6px; font-size:11.5px; color:var(--muted); opacity:.8}
+  .zoom-hint{font-size:12px; color:var(--muted); text-align:center; margin:4px 0 0; opacity:.85}
+
+  /* lightbox 全图查看 */
+  .lightbox{position:fixed; inset:0; z-index:200; background:rgba(5,10,23,.92);
+            display:none; align-items:center; justify-content:center; flex-direction:column; padding:20px}
+  .lightbox.open{display:flex}
+  .lightbox img{max-width:96vw; max-height:86vh; object-fit:contain; border-radius:6px; background:#fff}
+  .lightbox .lb-cap{color:#dfe6f5; font-size:13.5px; margin-top:14px; max-width:900px; text-align:center}
+  .lightbox .lb-close{position:absolute; top:18px; right:28px; color:#fff; font-size:34px; line-height:1;
+                      cursor:pointer; opacity:.8; background:none; border:none}
+  .lightbox .lb-close:hover{opacity:1}
+
+  table.data{border-collapse:collapse; margin:0 auto; font-size:13.5px; line-height:1.5; background:var(--card)}
+  table.data caption{caption-side:top; text-align:left; font-weight:700; font-size:14px; padding:10px 4px; color:var(--ink)}
+  table.data th{background:var(--th-bg); border:1px solid var(--border); padding:7px 11px; font-weight:700; white-space:nowrap}
+  table.data td{border:1px solid var(--border); padding:6px 11px; text-align:center; white-space:nowrap}
+  table.data td:first-child, table.data th:first-child{text-align:left}
+  table.data.wrap td{white-space:normal; text-align:left; vertical-align:top}
+  table.data.wrap th{white-space:normal}
+  table.data.wrap td:first-child{font-weight:600}
+  table.data tr.hl td{background:#eef3ff; font-weight:700}
+  html[data-theme="dark"] table.data tr.hl td{background:#23304f}
+  table.data tbody tr:nth-child(even):not(.hl) td{background:#fafbfd}
+  html[data-theme="dark"] table.data tbody tr:nth-child(even):not(.hl) td{background:#141b29}
+  .tbl-wrap{overflow-x:auto; margin:14px 0; border-radius:10px}
+  .tbl-wrap .data{border:1px solid var(--border)}
+  .tbl-note{font-size:13.5px; color:var(--muted); margin:8px 0 14px; text-align:center}
+
+  ul.tight{margin:8px 0; padding-left:22px}
+  ul.tight li{margin:5px 0}
+
+  .back-top{position:fixed; right:26px; bottom:30px; z-index:90; width:44px; height:44px; border-radius:50%;
+            background:var(--accent); color:#fff; border:none; font-size:20px; cursor:pointer;
+            box-shadow:var(--shadow); display:none}
+  .back-top.show{display:block}
+  .back-top:hover{filter:brightness(1.1)}
+
+  footer{margin-top:70px; padding:34px 0 50px; border-top:1px solid var(--border);
+         color:var(--muted); font-size:13.5px; text-align:center}
+
+  /* 打印 */
+  @media print{
+    .topbar,.back-top,.theme-toggle,.lightbox{display:none!important}
+    body{background:#fff; color:#000}
+    figure.fig{break-inside:avoid}
+    .tbl-wrap{break-inside:avoid}
+    a{color:#000; text-decoration:none}
+  }
+  @media (max-width:760px){
+    body{font-size:15px}
+    header.hero h1{font-size:25px}
+    .toc ol{columns:1}
+    .math{font-size:14px}
+  }
+  :root{--bg:#fbfcff;--ink:#172744;--muted:#536481;--teal:#096c61;--border:#d9e1ed}
+  .wrap{max-width:986px} main.wrap{max-width:950px}
+  .topbar .inner{max-width:1160px}
+  .topbar .brand span{font-weight:500;margin-left:6px}
+  .topbar .jump[aria-current]{font-weight:650;color:var(--accent)}
+  a{color:var(--accent);text-underline-offset:.18em}
+  a:hover{text-decoration:underline}
+  .lang-toggle,.theme-toggle{border:1px solid var(--border);background:var(--card);color:var(--ink);min-height:32px;line-height:22px;border-radius:7px;padding:4px 10px;font-size:13px;cursor:pointer;text-decoration:none;font-weight:650;white-space:nowrap}
+  .theme-toggle{font-size:20px;min-width:35px;padding:3px 6px}
+  .lang-toggle:hover,.theme-toggle:hover{border-color:var(--accent);color:var(--accent)}
+  header.hero{background:linear-gradient(110deg,#122443 0%,#193660 58%,#204a82);padding:43px 0 36px}
+  header.hero.system{background:linear-gradient(110deg,#0c2439,#10394d 58%,#155269)}
+  header.hero .kicker{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;font-size:12px;color:#ddebff;letter-spacing:.11em;opacity:1}
+  header.hero .kicker a{color:inherit;text-decoration:none}
+  header.hero h1{font-size:clamp(32px,4.2vw,49px);letter-spacing:-.03em;line-height:1.21;margin:28px 0 14px;text-wrap:balance}
+  header.hero h1 small{display:block;font-size:.63em;letter-spacing:-.016em;margin-top:9px;font-weight:600}
+  header.hero .subtitle{font-size:17px;max-width:780px;line-height:1.72}
+  header.hero .meta{display:block;opacity:1;color:#dbeaff;line-height:1.55;font-size:14px;border-top:1px solid #ffffff35;padding-top:17px;margin-top:21px}
+  header.hero .meta a{font-weight:650;color:white;text-underline-offset:3px}
+  header.hero .meta .paper{font-size:15px;display:block;margin-bottom:6px}
+  .topics{margin-top:18px}.pill{color:#edf5ff;background:#ffffff0c}
+  .toc{margin:30px auto 42px;padding:22px 26px}
+  .toc h2{font-size:17px;margin:0 0 9px}
+  .toc ol{list-style:none;padding:0;counter-reset:toc}
+  .toc li{break-inside:avoid;counter-increment:toc;margin:0;padding:4px 0 4px 31px;line-height:1.55;position:relative}
+  .toc li::before{content:counter(toc,decimal-leading-zero);position:absolute;left:0;color:var(--muted);font:12px/1.9 ui-monospace,monospace}
+  .toc a:hover,.meta a:hover,.kicker a:hover{text-decoration:underline}
+  section,figure.fig{scroll-margin-top:78px}
+  section{margin:52px 0 72px}
+  h2.sec{display:block;line-height:1.38;letter-spacing:-.018em;border:0;padding:0 0 5px;margin:0 0 10px;text-wrap:balance}
+  .sec-no{margin-bottom:6px}
+  h3{line-height:1.48;margin:32px 0 10px}
+  p{margin:13px 0}
+  section p,section li,section .note,section .takeaway,figcaption{overflow-wrap:anywhere}
+  .kv{grid-template-columns:repeat(3,1fr);gap:12px}
+  .kv .item{background:var(--card);border-radius:9px;padding:16px 18px}
+  .kv .v{color:var(--accent);font-size:24px;line-height:1.4;letter-spacing:-.02em}
+  .kv .v small{margin-top:6px;letter-spacing:0;font-size:13px}
+  .note,.takeaway{border-left-width:3px;font-size:15.5px}
+  figure.fig{margin:26px auto 19px;max-width:100%}
+  .tbl-wrap:has(figure){overflow:visible;margin:0}
+  .tbl-wrap figure.fig{margin-top:24px}
+  figure.fig img{border-radius:5px}
+  figure.fig figcaption{margin-top:10px;line-height:1.55;font-size:13px}
+  figure.fig figcaption .zh,figure.fig figcaption .ex,html[data-theme="dark"] figure.fig figcaption .zh{display:block;margin-top:7px;font-size:14.5px;line-height:1.7;color:var(--ink)}
+  figure.fig figcaption .pgref{font-size:12px;opacity:1}
+  .katex{font-size:1.03em}
+  .math{padding:17px 12px}
+  .math .katex-display{font-size:1.11em}
+  .math .katex-display>.katex{display:inline-block;min-width:100%;text-align:center}
+  table.data.wrap{width:100%;max-width:100%;padding:0;font-size:14px;line-height:1.65}
+  table.data.wrap td,table.data.wrap th{text-align:left;padding:10px 13px;overflow-wrap:anywhere}
+  table.data.wrap th{vertical-align:middle}
+  .trial{border:1px solid var(--border);border-radius:10px;background:var(--card);padding:17px 22px;margin:24px auto}
+  .trial h3{font-size:17px;margin:0 0 11px}
+  .trial button{border:1px solid var(--border);background:var(--bg);min-height:36px;padding:5px 14px;font-size:14px;font-weight:650;color:var(--ink);cursor:pointer;border-radius:6px}
+  .trial button[aria-pressed="true"]{background:var(--accent);border-color:transparent;color:#fff}
+  html[data-theme="dark"] .trial button[aria-pressed="true"]{color:#0e1527}
+  .choices{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:11px 0}
+  .result{border-top:1px solid var(--border);margin-top:15px;padding-top:10px;line-height:1.7;font-size:15px}
+  .result p{margin:6px 0}.result b{color:var(--teal)}
+  .trial .tokens{font-family:ui-monospace,monospace;font-size:16px;word-spacing:0.4em}
+  .result .line{display:flex;gap:6px 24px;align-items:baseline;flex-wrap:wrap;margin-bottom:9px}
+  .line strong{font-size:18px}.trial .muted{font-size:13px}
+  .peer{margin:18px 0;border-top:1px solid var(--border);padding-top:13px;font-size:15px}
+  #lightbox .lb-cap{line-height:1.55;max-height:18vh;overflow:auto}
+  #lightbox img{max-height:72vh;cursor:zoom-in}
+  #lightbox .lb-close{background:#0f192c;border-radius:50%;width:42px;height:42px;z-index:2;top:14px;right:14px}
+  #lightbox.full{display:block;overflow:auto;padding:0}
+  #lightbox.full img{max-width:none;max-height:none;cursor:zoom-out;margin:auto}
+  #lightbox.full .lb-close{position:fixed}
+  #lightbox.full .lb-cap{display:none}
+  .back-top{right:14px;bottom:18px}
+  @media(max-width:1030px){
+    .topbar .inner{gap:8px 10px;padding:9px 18px 8px;flex-wrap:wrap}
+    .topbar .links{gap:8px}
+    .topbar a.jump{display:none}
+    .topbar .linkbar{position:relative;display:flex;order:3;width:100%;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 0 3px}
+    .topbar .linkbar a{flex:0 0 auto;font-size:12.5px;color:var(--muted);text-decoration:none;white-space:nowrap;padding:3px 11px;border:1px solid var(--border);border-radius:999px;background:var(--card)}
+    section,figure.fig{scroll-margin-top:110px}
+  }
+  @media(max-width:690px){
+    .wrap{padding:0 18px}
+    .topbar .inner{padding:8px 12px 5px}
+    .topbar .brand{font-size:14px}
+    header.hero{padding:27px 0 22px}header.hero .kicker{font-size:10px;gap:4px;letter-spacing:.06em}
+    header.hero h1{margin:18px 0 12px}header.hero h1 small{font-size:22px;line-height:1.4}
+    header.hero .meta,header.hero .meta .paper{font-size:13px}
+    header.hero .subtitle{font-size:15px}
+    .toc{margin-top:20px;padding:17px 18px}.toc li{font-size:14px}
+    section{margin:40px 0}h2.sec{font-size:23px}h3{font-size:18px}
+    .kv{grid-template-columns:1fr;gap:7px}
+    .kv .item{padding:9px 13px;display:flex;align-items:center;justify-content:space-between;gap:6px}
+    .kv .v{font-size:18px;text-align:right}.kv .v small{font-size:12px;margin-top:2px}
+    .note,.takeaway,.trial{padding:12px 14px;font-size:14.5px}
+    .trial button{padding:4px 10px} .choices{gap:5px}
+    .math{font-size:13px}
+    table.data.wrap{font-size:12.5px;table-layout:fixed}
+    table.data.wrap :is(td,th){padding:7px 5px}
+    table.data.wrap :is(td,th):first-child{width:24%}
+    table.data.wrap :is(td,th):nth-child(2){width:32%}
+    .back-top{width:35px;height:35px}
+  }
+  @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}body{transition:none}}
+  @media print{
+    :root,html[data-theme="dark"]{--ink:#000;--muted:#334;--card:white;--bg:#fff;--border:#ccc;--accent:#143d8f;--teal:#063e33;--accent-soft:#f3f7fc;--teal-soft:#f4f8f8;--th-bg:#eee;--code-bg:#f6f7f9}
+    header.hero,header.hero.system,header.hero *{color:#000!important;background:white!important}
+    header.hero{padding:0}header.hero h1{font-size:27px}
+    .lang-toggle,.zoom-hint,.choices,.back-top,.topbar,.lightbox{display:none!important}
+    .trial [hidden]{display:block}
+    .trial{break-inside:avoid}
+    table.data tbody tr:nth-child(even) td{background:white!important}
+    h2,h3,.sec-no{break-after:avoid}
+    section{margin:28px 0} body{font-size:11pt}
+    .wrap{padding:0}
+    .math{font-size:10pt;overflow:visible}
+    figure.fig img{max-height:55vh;object-fit:contain}
+  }
+</style>
+</head>
+<body id="top">
+<nav class="topbar">
+  <div class="inner">
+    <a class="brand" href="#top">MSA2<span>论文精读</span></a>
+    <div class="links">
+      <a class="jump" href="#s1">速览</a>
+      <a class="jump" href="#s2">主分支</a>
+      <a class="jump" href="#s3">索引打分</a>
+      <a class="jump" href="#s4">两层前瞻</a>
+      <a class="jump" href="#s5">索引压缩</a>
+      <a class="jump" href="#s6">单键诊断</a>
+      <a class="jump" href="#s7">算子与并行</a>
+      <a class="jump" href="#s8">点评</a>
+      <a class="jump" href="#s9">术语</a>
+      <a class="lang-toggle" href="en.html" title="Read in English" onclick="try{localStorage.setItem('pr-lang','en')}catch(e){}">EN</a>
+      <button class="theme-toggle" aria-label="切换深浅色" title="切换深浅色">◐</button>
+    </div>
+    <div class="linkbar" aria-label="章节导航">
+      <a href="#s1">速览</a>
+      <a href="#s2">主分支</a>
+      <a href="#s3">索引打分</a>
+      <a href="#s4">两层前瞻</a>
+      <a href="#s5">索引压缩</a>
+      <a href="#s6">单键诊断</a>
+      <a href="#s7">算子与并行</a>
+      <a href="#s8">点评</a>
+      <a href="#s9">术语</a>
+    </div>
+  </div>
+  <div class="progress" id="readProgress" aria-hidden="true"></div>
+</nav>
+<header class="hero model">
+  <div class="wrap">
+    <div class="kicker"><a href="../../index.html">← 论文精读合集</a><span>MiniMax-M4　/　注意力算法　·　52 页</span></div>
+    <h1>MSA2<small>让 128 个头共用一次读取</small></h1>
+    <div class="subtitle">把长历史切成 16 个 token 一块，怎样让 GPU 一次算够，又让索引器记住只出现过一次的线索？</div>
+    <div class="topics"><span class="pill">Shared-KV MQA</span><span class="pill">Max-Max</span><span class="pill">Softmax Pool</span><span class="pill">MagiSparse</span></div>
+    <div class="meta">
+    <a class="paper" href="https://github.com/MiniMax-AI/MSA/blob/main/docs/MiniMax_Sparse_Attention_v2.pdf" lang="en" target="_blank" rel="noopener">MiniMax Sparse Attention 2: Hardware-Efficient Long-Context Modeling at Frontier Scale ↗</a>
+    <span>Xunhao Lai, Vito Zhang, Yufeng Yang et al.　·　MiniMax　·　2026.12　·　<a href="https://github.com/MiniMax-AI/MSA/blob/main/docs/MiniMax_Sparse_Attention_v2.pdf">原文 PDF</a>　·　<a href="https://github.com/MiniMax-AI/MSA">GitHub</a></span>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+<nav class="toc" aria-label="阅读目录">
+<h2>阅读目录</h2>
+<ol><li><a href="#s1">一次查询经过哪些步骤？</a></li>
+<li><a href="#s2">128 个头读同一组块，为什么可以把块切小？</a></li>
+<li><a href="#s3">推理时去掉归一化，训练时怎样校准 16 个头？</a></li>
+<li><a href="#s4">第 n 层的 KV，最早何时可以开始读？</a></li>
+<li><a href="#s5">四个索引键合成一个，怎样保住最有用的那个？</a></li>
+<li><a href="#s6">同一条记录平移两个 token，为何突然找不到？</a></li>
+<li><a href="#s7">把小块装进矩阵，怎样让跨卡传输跟上？</a></li>
+<li><a href="#s8">压缩到哪里才划算，哪些证据还缺一环？</a></li>
+<li><a href="#s9">术语速查</a></li></ol>
+</nav>
+<section id="s1">
+<div class="sec-no">01 · 速览</div>
+<h2 class="sec">一次查询经过哪些步骤？</h2>
+<p class="lead">MiniMax-M4 的每个注意力层都要回答两个问题。索引分支决定<b>读哪些块</b>，主分支决定<b>怎样使用块里的每个 token</b>。读懂两者的分工，就能区分这里的两次压缩和一次提速。</p><div class="kv">
+<div class="item"><div class="k">主 KV 元素数</div><div class="v">¼<small>每 token 每层，相对 MSA</small></div></div>
+<div class="item"><div class="k">索引键合并</div><div class="v">4 → 1<small>每个 16-token 块留下 4 个键</small></div></div>
+<div class="item"><div class="k">FP8 注意力内核</div><div class="v">4.48× / 8.00×<small>预填充 / 解码的有效 TFLOP/s 比</small></div></div>
+</div>
+<p>【整理】从一段 1M token 的历史出发，按报告的二进制长度口径，索引器面对 65,536 个块。每个块用 4 个代表键与 16 个索引查询头打分，所有头共选 128 块。128 个主查询头随后在相同的候选集合上分别计算注意力。<b>相同的块清单允许每个头得出不同答案。</b></p>
+<p>最值得对照的是<a href="#fig13">图 13 的内核吞吐</a>和<a href="#fig27">图 27 的单键检索</a>。前者解释计算做得有多快，后者揭示压缩后哪些证据可能丢失。复现时需要同时观察两类指标。</p>
+<div class="note"><b>读数约定</b>　数字取自这份技术报告。「整理」汇总原文信息，「推算」和「推导」标示本页计算。图表下方的页码对应原始 PDF，附录材料按主题穿插。</div>
+<p class="peer">接着读 <a href="../../efficient-inference/mflashkv/index.html#s3">MFlashKV 的两层时间线</a>，看 16 个 token 如何对齐一个 4 KiB 页，再看<a href="../../efficient-inference/mflashkv/index.html#s6">服务性能对照</a>。</p>
+</section>
+<section id="s2">
+<div class="sec-no">02 · 主分支</div>
+<h2 class="sec">128 个头读同一组块，为什么可以把块切小？</h2>
+<p>假设你在长代码库中追踪一次变量赋值。真正需要的可能只有一行，但 GPU 每次取回整块历史。块越小，捎带的无关 token 越少。困难在于两种粒度要同时合适，检索希望块小，矩阵乘希望一次处理的行列足够多。</p>
+<p>上一代 MSA（Lai et al., 2026）按 <abbr title="Grouped-Query Attention">GQA</abbr> 分组，每组 16 个查询头共享一个 KV 头，各组选各的 128-token 块。为了凑够矩阵行数，计算从 KV 块出发，收集访问它的不同位置的查询。MSA2 改用 <abbr title="Multi-Query Attention">MQA</abbr>（Shazeer, 2019），同一位置就有 128 个头共享一个 KV 头和一份块清单。于是可以固定查询，把若干个 16-token 逻辑块收集成一个较大的计算块。</p>
+<figure class="fig" id="fig1">
+<img src="figs/fig1.png" alt="图1。从中间的索引分支沿 Top-k 箭头读到右侧。所有主查询头面对同一批候选 token，每个头仍各算各的注意力权重。左侧的时间差决定何时能发起读取。">
+<figcaption>
+<b>Figure 1:</b> <span lang="en">Overview of MSA2. Left: 2-layer lookahead, where the Index Branch of layer \(n\) reads the pre-MoE hidden states \(X'_{n-2}\). Middle: the Index Branch with Softmax Pool key compression and max-based block scoring. Right: sparse attention with shared-KV MQA over the selected blocks.</span>
+<span class="zh">从中间的索引分支沿 Top-k 箭头读到右侧。所有主查询头面对同一批候选 token，每个头仍各算各的注意力权重。左侧的时间差决定何时能发起读取。</span>
+<span class="pgref">报告 p.1</span>
+</figcaption>
+</figure>
+<p class="zoom-hint">点击图表放大，再点可查看原始尺寸。按 Esc 或点 × 关闭。</p>
+<h3>一份缓存怎样承担寻址和取值？</h3>
+<p>每个位置只保存一个 256 维向量。按式 (2)–(3)，<abbr title="Rotary Position Embedding">RoPE</abbr>（Su et al., 2024）旋转其中 64 维，键用全量 256 维计算匹配度，值只取其余 192 维。选中块内仍按 token 做因果 softmax。检索一旦漏掉某个块，这层所有头都无法通过这次注意力读到它。</p>
+<div class="math">$$k_j=[R_jc_j^R,c_j^N],\quad v_j=c_j^N,\quad o_{h,i}=\sum_{j\in S_i}\mathrm{softmax}_{j\in S_i}\!\left(\frac{q_{h,i}^{\top}k_j}{\sqrt{256}}\right)v_j$$</div>
+<div class="note"><b>推算 · 一次查询的上限</b>　每层最多选 \(128\times16=2{,}048\) 个 token，开头位置还受因果掩码限制。按 FP8 主向量净载荷，每块 \(16\times256=4{,}096\) 字节，满额共 512 KiB。各头复用同一份数据，无需再乘 128。该数未扣缓存命中，也未计元数据，实际 SSD 流量另算。</div>
+<p><b>推算 · 每层每 token 的主缓存</b>　MSA 的 4 个 KV 头分别保存 K 和 V，共 \(4\times2\times128=1{,}024\) 个元素。MSA2 的同层共享将其降至 256 个。比较的是主分支元素数，索引缓存要单独算。</p>
+<h3>共享有代价，先看等预算对照</h3>
+<p>一份向量同时编码“谁会找我”和“找到我后返回什么”，维度太窄时两者可能冲突。表 1 把小模型的缓存固定在每层每 token 512 个元素，同时匹配计算量和激活参数。先横看同一维度内的两列，再跨维度看这种差距如何变化。</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table1">
+<img src="figs/table1.png" alt="表1。128 维共享使 GSM8K 从 35.2 降至 31.6，256 维时从 34.3 到 34.8。窄头的检索有些反而变好，不能只看一个任务。">
+<figcaption>
+<b>Table 1:</b> <span lang="en">Ablations of head dimension and intra-layer KV sharing on a small-scale model under matched compute, activated parameters, and KV cache (512 elements per token and layer): \(d_h = 128\) (\(H_q = 64\); \(H_{kv} = 2\) separate vs. 4 shared) and \(d_h = 256\) (\(H_q = 32\); \(H_{kv} = 1\) separate vs. 2 shared). The best value within each head dimension is in bold.</span>
+<span class="zh">128 维共享使 GSM8K 从 35.2 降至 31.6，256 维时从 34.3 到 34.8。窄头的检索有些反而变好，不能只看一个任务。</span>
+<span class="pgref">报告 p.8</span>
+</figcaption>
+</figure>
+</div>
+<p>作者还检验了另一种解释。若 K、V 完全相同，输出就是 log-sum-exp 对查询的梯度乘上缩放因子，天然偏向查询方向。附录 B.1 在 128 维、8,192 个键的初始化模拟中得到查询和输出的余弦相似度 0.979。若这正是长期损失差的原因，减去这个方向应持续有效。</p>
+<figure class="fig" id="fig20">
+<img src="figs/fig20.png" alt="图20。三种校正的收益随训练衰减。5K 步时，减去可学倍数的查询仅改善 0.0026，分开存储 K、V 的优势还有 0.0125。">
+<figcaption>
+<b>Figure 20:</b> <span lang="en">LM-loss differences on a small-scale ablation model with \(d_h = 128\) against cumulative training tokens, relative to shared KV without correction, averaged over 100-step windows: three corrections of the query–output alignment, and separate KV at the same cache for reference. Negative values are better.</span>
+<span class="zh">三种校正的收益随训练衰减。5K 步时，减去可学倍数的查询仅改善 0.0026，分开存储 K、V 的优势还有 0.0125。</span>
+<span class="pgref">报告 p.38</span>
+</figcaption>
+</figure>
+<p>增宽到 256 维后，15K 步的共享损失差为 \(-3\times10^{-4}\)。这支持容量不足的解释。换个方向，若让下一层直接沿用本层 KV，也能省容量，却没增加单层内每次读取的复用次数。</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table8">
+<img src="figs/table8.png" alt="表8。保留每层当前 token 的独立 KV（1-SWA）可把跨层共享的损失差缩至 0.0003，但 QA2 只有 31.0，同层共享为 39.5。平均损失接近仍可能漏掉多跳证据。">
+<figcaption>
+<b>Table 8:</b> <span lang="en">Intra-layer vs. cross-layer KV sharing on a small-scale model (\(d_h = 256\), \(H_q = 32\), 512 KV elements per token and layer, matched compute and activated parameters). Separate KV (\(H_{kv} = 1\)) and Shared KV (\(H_{kv} = 2\)) from Table 1 are compared against 2-layer Layer Share (2 separate KV heads per group), with and without 1-SWA. The best value in each row is in bold.</span>
+<span class="zh">保留每层当前 token 的独立 KV（1-SWA）可把跨层共享的损失差缩至 0.0003，但 QA2 只有 31.0，同层共享为 39.5。平均损失接近仍可能漏掉多跳证据。</span>
+<span class="pgref">报告 p.41</span>
+</figcaption>
+</figure>
+</div>
+<h3>为什么舍弃值的 64 个维度？</h3>
+<p>若直接把旋转过的键当值，绝对位置也进入残差流。VO-RoPE（Su, 2025）在输出端逆旋转，只留下相对角度。附录 B.2 指出，旋转对中一个坐标远大于另一个时，低精度存储会把大坐标的舍入噪声带回小坐标。相对角度很集中时，小坐标的相对误差可随幅度比增长。</p>
+<figure class="fig" id="fig21">
+<img src="figs/fig21.png" alt="图21。因果掩码下只有最后一个查询会读最后一个键，反向传播缺少不同角度的抵消。这里测的是特定坐标对的梯度误差，和模型准确率分属不同指标。">
+<figcaption>
+<b>Figure 21:</b> <span lang="en">VO-RoPE numerical precision. (a) Single-pair BF16 round-trip error of the small coordinate (\(\times 10^{-3}\)), measured vs. analytical prediction. (b) Full attention: measured vs. predicted per-pair relative error (dotted: rotary-free value). (c) GPU kernels: last-token gradient (\(d\mathbf c_j\)) relative error vs. pair imbalance \(\rho\) in BF16 and MXFP8.</span>
+<span class="zh">因果掩码下只有最后一个查询会读最后一个键，反向传播缺少不同角度的抵消。这里测的是特定坐标对的梯度误差，和模型准确率分属不同指标。</span>
+<span class="pgref">报告 p.39</span>
+</figcaption>
+</figure>
+<p>作者在 GPU 算子实验中将幅度比设为 1,000。16-token 局部窗口下，BF16 前向最差坐标对误差从 VO-RoPE 的 113% 降到去掉值旋转后的 3.9%。随后他们用训练 300B token 的小模型检查少掉的值维度会损失多少信息。</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table2">
+<img src="figs/table2.png" alt="表2。去掉值旋转后，RULER-32K 多键检索从 89.3 到 82.3，频词提取从 61.2 到 75.8。两项方向相反，作者据整体表现选择数值风险较低的 192 维值。">
+<figcaption>
+<b>Table 2:</b> <span lang="en">Comparison of VO-RoPE and the rotary-free value on a small-scale ablation model with \(H_q = 128\) query heads and one shared 256-dimensional key-value vector, trained for 300B tokens. The best value in each row is in bold.</span>
+<span class="zh">去掉值旋转后，RULER-32K 多键检索从 89.3 到 82.3，频词提取从 61.2 到 75.8。两项方向相反，作者据整体表现选择数值风险较低的 192 维值。</span>
+<span class="pgref">报告 p.9</span>
+</figcaption>
+</figure>
+</div>
+</section>
+<section id="s3">
+<div class="sec-no">03 · 索引打分</div>
+<h2 class="sec">推理时去掉归一化，训练时怎样校准 16 个头？</h2>
+<p>128 个主查询头可能各找各的线索，只用一个索引头容易遗漏。MSA2 用 16 个 128 维索引查询头，共享一个索引键头。对完整历史块，先在每个头内取块中最高分，再跨头取最大值。任何一个头找到强证据，整个块都有机会入选。</p>
+<div class="math">$$s_{h,j}=\frac{(q_h^I)^\top k_j^I}{\sqrt{128}},\qquad s_b=\max_h\max_{j\in B_b}s_{h,j}$$</div>
+<p>这里先按式 (8) 写未压缩情形。单头内部，减去同一个 <abbr title="Log-Sum-Exp">LSE</abbr> 不改变排名。跨头时，某个头的全部分数如果一起上移，该头自己的 softmax 完全不变，却可能抢走其他头的入选名额。逐头精确归一化又需要大量指数运算，索引分支没有后续的概率乘值矩阵来掩盖这部分延迟。</p>
+<h3>同一个归一化常数约束了什么？</h3>
+<p>Top-k 选择不可微。训练时，每 8 个连续主头组成一组（推算，\(128/16=8\)），把它们在已选 token 上的注意力概率取均值，指导相应索引头。教师分布与索引输入都停止梯度，辅助 <abbr title="Kullback–Leibler divergence">KL</abbr> 损失只训练索引器。这样无需计算全历史教师，但本轮未入选的块也得不到直接监督。</p>
+<figure class="fig" id="fig2">
+<img src="figs/fig2.png" alt="图2。上排每个头都可以自由平移分数。下排把各头的归一化常数联系起来，一个头若整体抬高分数，就会改变它在联合分布中的份额。">
+<figcaption>
+<b>Figure 2:</b> <span lang="en">Multi-head Index Branch KL training with shared LSE normalization. (a) Against the same detached Main Branch teacher \(p_h\), per-head KL (\(\mathcal L_{\rm distill}\)) normalizes each head with \(L_h\), whereas shared LSE (\(\mathcal L_{\rm distill} + \mathcal L_{\rm head}\)) shares one \(\bar L\) across concatenated heads. (b) Per-head logit biases flip the maximum after softmax; shared \(\bar L\) keeps both rankings consistent.</span>
+<span class="zh">上排每个头都可以自由平移分数。下排把各头的归一化常数联系起来，一个头若整体抬高分数，就会改变它在联合分布中的份额。</span>
+<span class="pgref">报告 p.11</span>
+</figcaption>
+</figure>
+<p>令 \(L_h\) 为头 \(h\) 在已选集合上的 LSE。式 (11) 让各头分到的总概率接近均匀，保留各头内部偏好不同 token 的自由。合并两项损失后，算子只需把原来的 \(L_h\) 换成一个共享值（式 (12)）。</p>
+<div class="math">$$\mathcal L_{\rm KL}=\mathcal L_{\rm distill}+D_{\rm KL}\bigl(u_{16}\Vert\mathrm{softmax}(L)\bigr),\qquad \bar L=\log\!\left(\frac{1}{16}\sum_{h=1}^{16}e^{L_h}\right)$$</div>
+<div class="note"><b>推导</b>　联合分布中，先选头的概率正比于 \(e^{L_h}\)，给定头再选 token 的概率正比于 \(e^{s_{h,j}-L_h}\)。两项相乘消去了 \(L_h\)。因此可以一次归一化，同时约束头间总量和头内分布。各头 LSE 完全相等时两种排序才有普遍的等价保证，训练给出的是软约束。</div>
+<h3>换掉哪些块，比换掉多少块更重要</h3>
+<p>表 3 在 128K 输入、68 层上比较两种排序。按主分支平均注意力质量构造理想的前 128 块，score recall 的分母是这些理想块的质量之和，分子只计其中实际选中的部分。换块率则给每个块同样权重。</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table3">
+<img src="figs/table3.png" alt="表3。总换块率 13.24%，但前 32 名只换 0.43%，第 97–128 名换 39.98%。加权召回从 90.68% 到 90.40%，推算仅降 0.28 个百分点。">
+<figcaption>
+<b>Table 3:</b> <span lang="en">Effect of omitting per-head \(\mathrm{LSE}_h\) normalization on Top-\(k\) block selection across representative shallow, middle, and deep layers on 128K-token prompts, evaluated over the 128 blocks per query. Score recall measures the Main Branch oracle attention mass captured by \(\mathcal I\) (With LSE) and \(\widehat{\mathcal I}\) (Raw Max-Max), and block change rate measures the fraction of blocks in \(\mathcal I\) not retained in \(\widehat{\mathcal I}\), both overall and within specific rank intervals.</span>
+<span class="zh">总换块率 13.24%，但前 32 名只换 0.43%，第 97–128 名换 39.98%。加权召回从 90.68% 到 90.40%，推算仅降 0.28 个百分点。</span>
+<span class="pgref">报告 p.13</span>
+</figcaption>
+</figure>
+</div>
+<p>这是选择集合的离线比较。若一个低权重块恰好包含唯一答案，加权指标仍可能低估影响。表 4 因此进一步比较小模型训练后的任务结果。</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table4">
+<img src="figs/table4.png" alt="表4。Raw Max-Max 在 QA1 上从 36.0 提高到 45.6，MK 从 83.0 到 82.8。两列各有胜负，没有显示逐头精确归一化的稳定优势。">
+<figcaption>
+<b>Table 4:</b> <span lang="en">End-to-end comparison between exact per-head LSE normalization and exp-free raw-logit Max-Max scoring on a small-scale ablation model trained at a 32K context length. The best value in each row is in bold.</span>
+<span class="zh">Raw Max-Max 在 QA1 上从 36.0 提高到 45.6，MK 从 83.0 到 82.8。两列各有胜负，没有显示逐头精确归一化的稳定优势。</span>
+<span class="pgref">报告 p.14</span>
+</figcaption>
+</figure>
+</div>
+<h3>另一条路为何失效？</h3>
+<p>附录 C 尝试把每头的归一化常数拟合为 \(\alpha_h+\beta_h\log n\)。初始化时若分数近似标准正态，\(n\) 个可见键的指数和约为 \(ne^{1/2}\)，自然得到截距 0.5、斜率 1。问题在于训练后分数分布会变。</p>
+<figure class="fig" id="fig22">
+<img src="figs/fig22.png" alt="图22。在这个 128K 检查点上，平均误差为 +0.17 nat，均方根误差为 0.64 nat。平均偏差小仍可能掩盖不同层和位置的偏差。">
+<figcaption>
+<b>Figure 22:</b> <span lang="en">Accuracy of the closed-form LSE estimator in nats on a 68-layer checkpoint over 128K-token prompts. (a) Estimation error vs. query position across four layer groups (shaded bands: spread across heads and prompts). (b) Error distribution over all layers, heads, and positions. (c) Per-layer bias and RMSE.</span>
+<span class="zh">在这个 128K 检查点上，平均误差为 +0.17 nat，均方根误差为 0.64 nat。平均偏差小仍可能掩盖不同层和位置的偏差。</span>
+<span class="pgref">报告 p.43</span>
+</figcaption>
+</figure>
+<div class="tbl-wrap">
+<figure class="fig" id="table9">
+<img src="figs/table9.png" alt="表9。32K 小模型上，估计 LSE 与精确计算的两项困惑度差都只有 0.001。表 9 的基线与表 4 不同，应在各表内比较。">
+<figcaption>
+<b>Table 9:</b> <span lang="en">End-to-end comparison between exact per-head LSE normalization and the learned log-linear LSE estimator on a small-scale ablation model trained at a 32K context length. The best value in each row is in bold.</span>
+<span class="zh">32K 小模型上，估计 LSE 与精确计算的两项困惑度差都只有 0.001。表 9 的基线与表 4 不同，应在各表内比较。</span>
+<span class="pgref">报告 p.43</span>
+</figcaption>
+</figure>
+</div>
+<p>更有区分度的检验是保留已经训练好的估计器模型，只在推理时改变评分，并分别测试有无索引压缩。</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table10">
+<img src="figs/table10.png" alt="表10。移除估计修正后，未压缩 MK 从 71.8% 到 74.6%，压缩时从 48.0% 到 55.0%。这是免重训切换实验。">
+<figcaption>
+<b>Table 10:</b> <span lang="en">Training-free RULER-32K multi-key retrieval accuracy (%) on large-scale checkpoints trained with Estimated LSE, comparing Estimated LSE against raw-logit Max-Max scoring (\(\alpha_h = \beta_h = 0\)) at inference. The best value in each row is in bold.</span>
+<span class="zh">移除估计修正后，未压缩 MK 从 71.8% 到 74.6%，压缩时从 48.0% 到 55.0%。这是免重训切换实验。</span>
+<span class="pgref">报告 p.44</span>
+</figcaption>
+</figure>
+</div>
+<figure class="fig" id="fig3">
+<img src="figs/fig3.png" alt="图3。不约束头间尺度时，100B token 后 LSE 与可见长度的关系出现非线性漂移，依赖该估计器的检索随之恶化。加入头间约束后，右侧的检索曲线更稳。">
+<figcaption>
+<b>Figure 3:</b> <span lang="en">Effect of the cross-head LSE regularizer \(\mathcal L_{\rm head}\) on large-scale training stability over 100B training tokens. (a) Index LSE versus log causal length ln \(n\) at Layers 24 and 48, where \(n\) is the number of visible keys, showing severe drift after 100B tokens without \(\mathcal L_{\rm head}\). (b) RULER-32K MK, VT, and QA accuracy with and without \(\mathcal L_{\rm head}\).</span>
+<span class="zh">不约束头间尺度时，100B token 后 LSE 与可见长度的关系出现非线性漂移，依赖该估计器的检索随之恶化。加入头间约束后，右侧的检索曲线更稳。</span>
+<span class="pgref">报告 p.14</span>
+</figcaption>
+</figure>
+</section>
+<section id="s4">
+<div class="sec-no">04 · 两层前瞻</div>
+<h2 class="sec">第 n 层的 KV，最早何时可以开始读？</h2>
+<p>长对话中每步选的块都可能变，完整历史仍要保存。把主 KV 移到主机内存或 SSD 后，若等本层开始才选块，注意力要连续等两次，先等索引打分，再等所选数据到达。受 HiSparse（Xie et al., 2026）启发，MSA2 提前计算本层实际使用的块清单。</p>
+<figure class="fig" id="fig4">
+<img src="figs/fig4.png" alt="图4。沿下半图看第 n 层。索引打分与第 n−2 层的专家计算及通信重叠，随后复制引擎在第 n−1 层执行时搬入数据。">
+<figcaption>
+<b>Figure 4:</b> <span lang="en">Decoding timeline of layer \(n\) with an offloaded KV cache. (a) Without lookahead, indexing and KV loading sit on the critical path. (b) With 2-layer lookahead (from the pre-MoE state of layer \(n\) − 2), both overlap with preceding layers.</span>
+<span class="zh">沿下半图看第 n 层。索引打分与第 n−2 层的专家计算及通信重叠，随后复制引擎在第 n−1 层执行时搬入数据。</span>
+<span class="pgref">报告 p.15</span>
+</figcaption>
+</figure>
+<p>具体取第 \(n-2\) 层注意力残差相加之后、进入 <abbr title="Mixture of Experts">MoE</abbr> 之前的状态。第 \(n\) 层用自己的归一化和投影处理它，主分支仍读自己的输入，教师仍来自本层。最前两层直接使用本层输入。这个位置距离目标注意力还隔两个 MoE 和一次注意力（式 (14)）。</p>
+<div class="math">$$x_n^I=\mathrm{RMSNorm}_n\!\left(\mathrm{stopgrad}(x'_{n-2})\right),\qquad n\ge 2$$</div>
+<h3>为什么不直接沿用早两层的块清单？</h3>
+<p>附录 D 检查了跨层复用（Bai et al., 2026）与跨查询复用（Liu et al., 2026）。先看两次独立选块的交集占各自预算的比例，再看直接替换后还能否找到所有目标。</p>
+<figure class="fig" id="fig23">
+<img src="figs/fig23.png" alt="图23。预填充和解码的深色区域都沿对角线分布，说明相邻层有共同偏好。对角线外的差异恰好对应每层可能独有的线索。">
+<figcaption>
+<b>Figure 23:</b> <span lang="en">Pairwise mean Top-\(k\) overlap between layer \(a\) and layer \(b\) across query-history lengths in prefill (top) and decode (bottom). Darker colors indicate higher overlap.</span>
+<span class="zh">预填充和解码的深色区域都沿对角线分布，说明相邻层有共同偏好。对角线外的差异恰好对应每层可能独有的线索。</span>
+<span class="pgref">报告 p.44</span>
+</figcaption>
+</figure>
+<figure class="fig" id="fig24">
+<img src="figs/fig24.png" alt="图24。间隔和历史长度增大时重叠下降。即使 32K 时相邻层重叠仍超过 60%，免训练直接复用也会让多键检索接近零。">
+<figcaption>
+<b>Figure 24:</b> <span lang="en">Mean cross-layer Top-\(k\) overlap \(\mathrm{overlap}_{\rm layer}(n,m)\) as a function of query-history length for layer spans \(m\) ∈ {1, 2, 3, 4} in (a) prefill and (b) decode.</span>
+<span class="zh">间隔和历史长度增大时重叠下降。即使 32K 时相邻层重叠仍超过 60%，免训练直接复用也会让多键检索接近零。</span>
+<span class="pgref">报告 p.45</span>
+</figcaption>
+</figure>
+<p>同一层中，连续查询也经常看同一段历史。若把一组 token 的首个查询选出的块交给整组，后面的查询省掉了检索，却无法补选它刚刚需要的新线索。</p>
+<figure class="fig" id="fig25">
+<img src="figs/fig25.png" alt="图25。相邻 token 的重叠率也超过 60%。作者报告，直接分组复用会损伤检索和下游任务，在该方案下继续训练时损失突升且未恢复。">
+<figcaption>
+<b>Figure 25:</b> <span lang="en">Top-\(k\) selection overlap across query tokens for query spans {1, 2, 4, 8}: (a) layerwise mean Top-\(k\) overlap; (b) mean Top-\(k\) overlap as a function of anchor query-history length.</span>
+<span class="zh">相邻 token 的重叠率也超过 60%。作者报告，直接分组复用会损伤检索和下游任务，在该方案下继续训练时损失突升且未恢复。</span>
+<span class="pgref">报告 p.45</span>
+</figcaption>
+</figure>
+<p>前瞻把问题改成“用早期状态，经过目标层自己的索引器，能否重建原选择”。图 5 的 (a) 和 (c) 因此衡量不同对象，前者连索引器也换了，后者只换输入。</p>
+<figure class="fig" id="fig5">
+<img src="figs/fig5.png" alt="图5。三个候选输入在大多数层的前瞻重叠率都超过 80%。在距离相同的第 n−2 层，经过注意力后的状态比进入注意力前更接近目标层。">
+<figcaption>
+<b>Figure 5:</b> <span lang="en">Training-free cross-layer observations across lookahead distances: (a) cross-layer Top-\(k\) overlap \(\mathrm{overlap}_{\rm layer}(n,m)\) (\(m\) ∈ {1, 2, 3, 4}) by query-history length; (b) cosine similarity \(\mathrm{sim}(n,m)\) between \(\mathbf x_n\) and candidate state \(\widetilde{\mathbf x}_{n-m}\); (c) lookahead Top-\(k\) overlap \(\mathrm{overlap}_{\rm lookahead}(n,m)\) using layer \(n\)’s Index Branch.</span>
+<span class="zh">三个候选输入在大多数层的前瞻重叠率都超过 80%。在距离相同的第 n−2 层，经过注意力后的状态比进入注意力前更接近目标层。</span>
+<span class="pgref">报告 p.16</span>
+</figcaption>
+</figure>
+<h3>时间余量换来了多少精度代价？</h3>
+<div class="tbl-wrap">
+<figure class="fig" id="table5">
+<img src="figs/table5.png" alt="表5。免训练切换到两层 pre-MoE，轨迹困惑度从 1.19568 到 1.19599，RULER-32K MK 却从 81.80% 到 70.20%，推算下降 11.60 个百分点。">
+<figcaption>
+<b>Table 5:</b> <span lang="en">Training-free quality ablation of lookahead distance candidates on a large-scale model. The best value in each column is in bold.</span>
+<span class="zh">免训练切换到两层 pre-MoE，轨迹困惑度从 1.19568 到 1.19599，RULER-32K MK 却从 81.80% 到 70.20%，推算下降 11.60 个百分点。</span>
+<span class="pgref">报告 p.17</span>
+</figcaption>
+</figure>
+</div>
+<p>前瞻一层对 MK 的损伤较小，却让索引计算更容易和主注意力争用 GPU。作者选择两层 pre-MoE，在训练到 14.5K 步时切换，沿用索引投影、优化器状态、学习率计划与 KL 系数。</p>
+<figure class="fig" id="fig6">
+<img src="figs/fig6.png" alt="图6。梯度范数在最初 100 步上升，随后回落。32K MK 在切换后首次评估时已追平，128K MK 到 17.5K 步达到 99.8%。图 6 记录训练过程，表 5 测的是即时切换。">
+<figcaption>
+<b>Figure 6:</b> <span lang="en">Training dynamics when switching a large-scale model to layer lookahead (\(m\) = 2, pre-MoE) at 14.5K iterations (vertical dotted line): (a) LM loss; (b) global gradient norm; (c) RULER-32K and RULER-128K multi-key (MK) retrieval accuracy.</span>
+<span class="zh">梯度范数在最初 100 步上升，随后回落。32K MK 在切换后首次评估时已追平，128K MK 到 17.5K 步达到 99.8%。图 6 记录训练过程，表 5 测的是即时切换。</span>
+<span class="pgref">报告 p.17</span>
+</figcaption>
+</figure>
+<div class="takeaway"><b>系统含义</b>　前瞻保证了读哪些块可以提前确定。能否按时读完，还取决于未命中块数、存储队列和通信延迟。读配套的 <a href="../../efficient-inference/mflashkv/index.html#s3">MFlashKV</a> 时，可以把图 4 的两段重叠时间当作要验证的条件。</div>
+</section>
+<section id="s5">
+<div class="sec-no">05 · 索引压缩</div>
+<h2 class="sec">四个索引键合成一个，怎样保住最有用的那个？</h2>
+<p>主分支每步最多读 2,048 个历史位置，索引器仍得在完整历史里找出这批位置。单次查询的扫描工作随历史长度线性增长，全序列预填充要对每个位置做一次这样的扫描。提前执行只改变等待时间，扫描量依然存在。</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table6">
+<img src="figs/table6.png" alt="表6。固定新输入为 16K，历史从 64K 增至 1008K 时，压缩前的索引耗时从 27.5 ms 增至 268.3 ms，占预填充的比例从 16.6% 升至 66.0%。">
+<figcaption>
+<b>Table 6:</b> <span lang="en">Indexer prefill time and its share of total prefill time across history lengths in our large-scale model, measured with a 16K-token input chunk before index-key compression.</span>
+<span class="zh">固定新输入为 16K，历史从 64K 增至 1008K 时，压缩前的索引耗时从 27.5 ms 增至 268.3 ms，占预填充的比例从 16.6% 升至 66.0%。</span>
+<span class="pgref">报告 p.18</span>
+</figcaption>
+</figure>
+</div>
+<div class="note"><b>推算 · 看表 6 的另一种方法</b>　各列总耗时减去索引耗时都得到 138.0 ms。若只把最后一列的全部索引耗时理想化地缩短到四分之一，其余耗时不变，则总耗时约为 \(138.0+268.3/4=205.1\) ms，约 1.98 倍加速。这是说明分母的假设计算。论文的 4× 直接对应索引键存储与打分矩阵乘工作量，未承诺 Top-k 或整个预填充按此缩短。</div>
+<h3>一次平均为何会漏掉高分块？</h3>
+<p>先对 4 个键取均值再与查询点乘，等价于平均 4 个分数。若只有一个 token 与查询强相关，邻居会拉低它的得分。作者观察理想块内部的概率熵。归一化熵接近 0 表示概率集中在少数位置，接近 1 表示分布接近均匀。</p>
+<figure class="fig" id="fig7">
+<img src="figs/fig7.png" alt="图7。横轴熵越低，纵轴 AvgPool 相对原始索引的召回变化越负。相关系数为 0.87，损失尤其集中在出现尖峰的中后层。">
+<figcaption>
+<b>Figure 7:</b> <span lang="en">Layerwise statistics of the Index Branch: (a) normalized within-block indexer entropy; (b) score recall with original keys (Baseline) and uniform average pooling (AvgPool); (c) entropy versus recall change (AvgPool minus Baseline).</span>
+<span class="zh">横轴熵越低，纵轴 AvgPool 相对原始索引的召回变化越负。相关系数为 0.87，损失尤其集中在出现尖峰的中后层。</span>
+<span class="pgref">报告 p.19</span>
+</figcaption>
+</figure>
+<p>附录 E 把问题写成两个操作顺序的差异。\(P_g\) 是逐 token 做 softmax 后加总的窗口概率，\(\widehat P_g\) 是先按 \(w_g\) 合并键、再对窗口做 softmax 的概率。记 \(p_g\) 为窗内条件分布，式 (40) 给出</p>
+<div class="math">$$\log\frac{P_g}{\widehat P_g}=H(w_g,p_g)+(\widehat L-L)$$</div>
+<p>括号内是所有窗口共有的偏移，窗口之间的相对误差由交叉熵决定。均匀权重时，交叉熵等于 \(\log 4+D_{\rm KL}(u\Vert p_g)\)，尖峰窗口更容易被低估。若权重恰等于窗内分布，交叉熵变成熵本身，反过来偏向尖峰窗口。这说明可学习权重有调整空间。</p>
+<h3>缓存写入时还没有未来的查询</h3>
+<p>作者给每层一个共享探针 \(\hat q\)，在文档内对旋转后的索引键按连续 4 个一组加权。探针方向决定偏爱哪些键，模长控制权重集中程度。窗口代表只需算一次，后续查询都能用。</p>
+<div class="math">$$w_j=\mathrm{softmax}_{j\in W_g}\!\left(\frac{\hat q^\top k_j^I}{\sqrt{128}}\right),\qquad \bar k_g^I=\sum_{j\in W_g}w_j k_j^I$$</div>
+<figure class="fig" id="fig8">
+<img src="figs/fig8.png" alt="图8。左边把四个键压成一个，右边让教师先算概率再按窗求和，学生先压键再算概率。两边比较的是同一窗口上的质量。">
+<figcaption>
+<b>Figure 8:</b> <span lang="en">Index-key compression via Softmax Pool and window-level KL training (\(C\) = 4). (a) Within each 4-token window, AvgPool dilutes salient keys, whereas Softmax Pool uses a probe \(\hat{\mathbf q}\) to preserve window scores at 4× smaller cache. (b) Excluding the local block to prevent leakage, the detached Main Branch teacher pools after softmax to supervise the compressed student via window-level KL.</span>
+<span class="zh">左边把四个键压成一个，右边让教师先算概率再按窗求和，学生先压键再算概率。两边比较的是同一窗口上的质量。</span>
+<span class="pgref">报告 p.20</span>
+</figcaption>
+</figure>
+<p>训练时把包含当前查询的整个本地块从师生 KL 中排除，防止跨过当前位置的窗口混入未来信息。主注意力仍能按因果掩码访问本地块。推理时所谓“无指数”限定在历史候选块打分，写入缓存的四元池化和主注意力依旧使用 softmax。</p>
+<p><b>推导 · 为什么用校准查询均值初始化</b>　固定一个窗口，在尚不知道实际查询时，最小化 \(\mathbb E_q D_{\rm KL}(w\Vert p_g(q))\) 得到 \(w_j\propto\exp(\mathbb E_q\log p_{j\mid g})\)。代入对数概率，归一化项对窗内各键相同，点积对查询线性，故用各位置、各索引头的平均查询作探针即可（式 (41)）。这个最优性只针对该初始化目标。</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table7">
+<img src="figs/table7.png" alt="表7。在 RULER-24K 上，均值初始化后无需继续训练，MK 就从 98.60 到 99.20，MV 从 97.65 到 96.50。该结果只覆盖表内长度与任务。">
+<figcaption>
+<b>Table 7:</b> <span lang="en">Training-free 4× compression exact-match accuracy on RULER-24K across 500 examples per task, with Softmax Pool initialized from the calibration query mean.</span>
+<span class="zh">在 RULER-24K 上，均值初始化后无需继续训练，MK 就从 98.60 到 99.20，MV 从 97.65 到 96.50。该结果只覆盖表内长度与任务。</span>
+<span class="pgref">报告 p.20</span>
+</figcaption>
+</figure>
+</div>
+<h3>优化曲线恢复和检索恢复有多远？</h3>
+<p>切换到 4× 压缩后，探针和索引 Q、K 投影一起按窗口级 KL 更新。图 9、10 以切换时刻为零点，可以对齐比较。</p>
+<figure class="fig" id="fig9">
+<img src="figs/fig9.png" alt="图9。语言模型损失短暂波动后继续下降，梯度范数约在 160B 个训练 token 内回到切换前水平。">
+<figcaption>
+<b>Figure 9:</b> <span lang="en">Training dynamics when switching to 4× Softmax Pool compression (vertical dotted line at 0 B tokens; pre-switch trajectory shown on the left): (a) LM loss; (b) global gradient norm.</span>
+<span class="zh">语言模型损失短暂波动后继续下降，梯度范数约在 160B 个训练 token 内回到切换前水平。</span>
+<span class="pgref">报告 p.21</span>
+</figcaption>
+</figure>
+<figure class="fig" id="fig10">
+<img src="figs/fig10.png" alt="图10。RULER-256K、RULER-512K 和 LongBio-512K 在约 420B 个训练 token 内恢复，MRCR-512K 较稳定。恢复时间取决于读哪个指标。">
+<figcaption>
+<b>Figure 10:</b> <span lang="en">Long-context evaluations across 256K and 512K benchmarks when switching to 4× Softmax Pool compression (vertical dotted line at 0 B tokens; pre-switch baseline shown on the left): (a) RULER-256K average; (b) RULER-512K average; (c) LongBio-512K; (d) MRCR-512K.</span>
+<span class="zh">RULER-256K、RULER-512K 和 LongBio-512K 在约 420B 个训练 token 内恢复，MRCR-512K 较稳定。恢复时间取决于读哪个指标。</span>
+<span class="pgref">报告 p.21</span>
+</figcaption>
+</figure>
+<div class="takeaway"><b>整理</b>　每个完整块有 16 个主 KV 和 4 个压缩索引键。16 个索引头对这 4 个键求最大值，仍然只给这个块一个分数。序列长度加倍，候选块数也随之加倍。</div>
+</section>
+<section id="s6">
+<div class="sec-no">06 · 单键诊断</div>
+<h2 class="sec">同一条记录平移两个 token，为何突然找不到？</h2>
+<p>一条多 token 证据可能有好几个命中机会。若查询只靠一个键定位答案，它和哪几个邻居一起被压缩就尤其重要。受 Zhu et al. (2026) 的分块位置敏感性研究启发，附录 F 用 <abbr title="Needle in a Haystack">NIAH</abbr> 把这个因素单独拿出来测。</p>
+<figure class="fig" id="fig26">
+<img src="figs/fig26.png" alt="图26。每条记录由键、冒号、值、句号四个 token 组成。1,000 条基础提示各自平移 0–7 个位置，得到 8,000 个 128K 变体。问题、记录和总长度都保持不变。">
+<figcaption>
+<b>Figure 26:</b> <span lang="en">Construction of the 128K phase-diagnostic NIAH benchmark. Concatenated four-token records (“key : value .”) are shifted by 0–7 tokens across fixed four-token windows, sweeping the target key (Manual) through all four window positions twice.</span>
+<span class="zh">每条记录由键、冒号、值、句号四个 token 组成。1,000 条基础提示各自平移 0–7 个位置，得到 8,000 个 128K 变体。问题、记录和总长度都保持不变。</span>
+<span class="pgref">报告 p.48</span>
+</figcaption>
+</figure>
+<p>平移 4 个位置后，目标又回到同样的窗内位置。若主要原因在于固定窗口，准确率就应出现重复的四步模式。</p>
+<figure class="fig" id="fig27">
+<img src="figs/fig27.png" alt="图27。同一检查点不压缩时平均 97.2%，68 层全压缩后平均 68.2%，每隔四个位置重复波动。右图使用另一模型自己的分词器，适合比较周期。">
+<figcaption>
+<b>Figure 27:</b> <span lang="en">Phase-diagnostic retrieval accuracy at 128K context. Both MSA2 (4× Softmax Pool) and Qwen3.8-Flash-Next (4× AvgPool, under its own tokenizer) exhibit four-token periodic fluctuations under fixed-window compression.</span>
+<span class="zh">同一检查点不压缩时平均 97.2%，68 层全压缩后平均 68.2%，每隔四个位置重复波动。右图使用另一模型自己的分词器，适合比较周期。</span>
+<span class="pgref">报告 p.48</span>
+</figcaption>
+</figure>
+<h3>把第 12 层第 1 个头的分数算一遍</h3>
+<p>作者冻结压缩前的键，只移动窗口边界。目标键自身的 logit 固定为 1.99，探针还会给值 token 很大权重。关键就在于这个值来自哪条记录。</p>
+<figure class="fig" id="fig28">
+<img src="figs/fig28.png" alt="图28。目标在前两个槽位时，同窗的是自己记录的值，得分为正。在后两个槽位时，同窗的是前一条记录的值，得分为负。窗口分数由 0.660、0.603 降至 0.249、0.310。">
+<figcaption>
+<b>Figure 28:</b> <span lang="en">Window-boundary analysis for Softmax Pool on a single prompt (L12/H1) with frozen pre-compression keys. Left: raw index logits and Phase-0 pooling weights (target key in red). Right: shifting the four-token window moves the target key across positions 1–4, altering neighboring tokens and the pooled logit.</span>
+<span class="zh">目标在前两个槽位时，同窗的是自己记录的值，得分为正。在后两个槽位时，同窗的是前一条记录的值，得分为负。窗口分数由 0.660、0.603 降至 0.249、0.310。</span>
+<span class="pgref">报告 p.49</span>
+</figcaption>
+</figure>
+<div class="trial"><h3>换一个窗口，看看谁和目标键一起被压缩</h3><p class="muted">按图 28 右栏整理，固定 L12/H1 的原始键。粗体为目标键，同一条记录的值标为本条。</p><div class="choices" role="group" aria-label="换一个窗口，看看谁和目标键一起被压缩"><button type="button">位置 1</button><button type="button">位置 2</button><button type="button">位置 3</button><button type="button">位置 4</button></div><div aria-live="polite"><div class="result"><div class="line"><span class="tokens"><b>目标键</b> : 本条值 .</span><strong>池化得分 0.660</strong></div><p>目标键和它对应的值都在窗内，两个正分抵消了标点带来的负分。</p></div><div class="result"><div class="line"><span class="tokens">. <b>目标键</b> : 本条值</span><strong>池化得分 0.603</strong></div><p>窗口左侧多了前一条的句号，但目标键仍与自己的值同窗，得分只略有回落。</p></div><div class="result"><div class="line"><span class="tokens">上条值 . <b>目标键</b> :</span><strong>池化得分 0.249</strong></div><p>上条记录的值取代了本条值，带来负分。它的权重为 38.4%，略高于目标键的 37.2%。</p></div><div class="result"><div class="line"><span class="tokens">: 上条值 . <b>目标键</b></span><strong>池化得分 0.310</strong></div><p>目标键挪到最右侧，两个标点和上一条记录的值都给出负分。查询本身没有变化。</p></div></div></div>
+<p><b>推算</b>　目标处于第 3 个槽位时，用图中四舍五入的权重重算，前一条的值贡献约 \(-0.54\times0.384=-0.207\)，目标键贡献约 \(1.99\times0.372=0.740\)。再计入两个标点，就有如下近似。</p>
+<div class="math">$$-0.54(0.384)-1.40(0.128)+1.99(0.372)-0.90(0.116)\approx0.249$$</div>
+<p>这个单例展示了分数如何改变。块是否落选还取决于该块其他窗口、其他头和第 128 名附近的竞争，单个分数不足以预测最终答案。</p>
+<h3>少数层取消压缩能救回多少？</h3>
+<p>在另一组 800 条 128K 样本中，作者抽取 200 条做选层校准。每层做两次干预，分别测全压缩时只放开这一层的收益、全不压缩时只压这一层的损失，按两者之和选择五层。</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table11">
+<img src="figs/table11.png" alt="表11。只放开 L32、L21、L15、L28、L26，准确率从 596/800（74.50%）回到 747/800（93.38%）。全不压缩为 756/800（94.50%）。这组数据和图 27 的相位实验应分开读。">
+<figcaption>
+<b>Table 11:</b> <span lang="en">Single-token-key NIAH accuracy with selected indexer layers left uncompressed (800 prompts, 128K context). The top five layers ranked by \(S_n = \Delta_n^+ + \Delta_n^-\) are left uncompressed at inference time.</span>
+<span class="zh">只放开 L32、L21、L15、L28、L26，准确率从 596/800（74.50%）回到 747/800（93.38%）。全不压缩为 756/800（94.50%）。这组数据和图 27 的相位实验应分开读。</span>
+<span class="pgref">报告 p.49</span>
+</figcaption>
+</figure>
+</div>
+<div class="note"><b>推算 · 代价与外推边界</b>　若各层等长同精度，忽略边界和元数据，索引键元素量相对全压缩变为 \((63+5\times4)/68\approx1.221\)，增加约 22.1%。这只计索引键。选层用的样本也计入 800 条总分，还需独立测试这些层号能否迁移。作者默认仍在所有层使用 4× 压缩。</div>
+<h3>如果按内容聚类，固定边界还重要吗？</h3>
+<p>附录 G 在每个 16-token 块内取 4 个聚类中心。以距均值最远的键起步，再逐次挑选离现有中心最远的点，按欧氏距离迭代至多 8 轮。质心在簇的凸包内，因此给定查询方向，质心得分最多等于原始峰值。若最高分的键单独成簇，峰值就能原样保留（式 (42)）。</p>
+<figure class="fig" id="fig29">
+<img src="figs/fig29.png" alt="图29。只有约 23% 的簇含 1–2 个 token，但在靠打分竞争入选的块里，这些小簇贡献了近 60% 的获胜代表。强迫各簇一样大就会稀释这种优势。">
+<figcaption>
+<b>Figure 29:</b> <span lang="en">Mechanism and compression-ratio scaling of intra-block K-means clustering on RULER Multi-Key (MK): (a) cluster-size distribution across all clusters, visible block winners, and competitive Top-\(k\) winners (4× compression); (b) layerwise share of small clusters (size 1–2) along the selection path; (c) training-free RULER-32K MK accuracy across 2×, 4×, 8× compression for AvgPool and FPS L2 K-means.</span>
+<span class="zh">只有约 23% 的簇含 1–2 个 token，但在靠打分竞争入选的块里，这些小簇贡献了近 60% 的获胜代表。强迫各簇一样大就会稀释这种优势。</span>
+<span class="pgref">报告 p.51</span>
+</figcaption>
+</figure>
+<p>关键是允许不均衡。作者在消融子集上把簇大小固定为 4 时，MK 从 69.2% 跌到 13.8%。下面两张表分别考察压缩率和算法选择，测试集合不同。</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table12">
+<img src="figs/table12.png" alt="表12。32K 留出集上，4× 时平均池化的 MK 为 17.0，聚类为 68.0，未压缩为 79.0。8× 聚类仍降到 53.0，说明保护离群键也有极限。">
+<figcaption>
+<b>Table 12:</b> <span lang="en">Training-free compression across 2×, 4×, and 8× ratios on a 32K holdout suite (685 prompts: 100 each on RULER-32K MK, MQ, CWE, QA1, QA2, and 32K-truncated HELMET HotpotQA; 85 on NQ; equal-weight macro average; same pretrained checkpoint as Figure 29c). Bold marks the higher score within each compression ratio.</span>
+<span class="zh">32K 留出集上，4× 时平均池化的 MK 为 17.0，聚类为 68.0，未压缩为 79.0。8× 聚类仍降到 53.0，说明保护离群键也有极限。</span>
+<span class="pgref">报告 p.52</span>
+</figcaption>
+</figure>
+</div>
+<div class="tbl-wrap">
+<figure class="fig" id="table13">
+<img src="figs/table13.png" alt="表13。换到 RULER-24K，4× 聚类与探针池化都接近基线。聚类要多次迭代且离散分配难以求导，固定窗口探针则能单遍融合执行并继续训练。">
+<figcaption>
+<b>Table 13:</b> <span lang="en">Training-free 4× compression comparison on RULER-24K (exact match; 500 examples per task).</span>
+<span class="zh">换到 RULER-24K，4× 聚类与探针池化都接近基线。聚类要多次迭代且离散分配难以求导，固定窗口探针则能单遍融合执行并继续训练。</span>
+<span class="pgref">报告 p.52</span>
+</figcaption>
+</figure>
+</div>
+<p><b>原文核对</b>　第 51 页称各任务相对未压缩的差距在 1.35 个百分点内。按表 13 显示值推算，Softmax Pool 的 QA1 为 \(73.40-72.00=1.40\) 个百分点，是一处小幅正向偏差。这里采用表内数值。</p>
+</section>
+<section id="s7">
+<div class="sec-no">07 · 算子与并行</div>
+<h2 class="sec">把小块装进矩阵，怎样让跨卡传输跟上？</h2>
+<h3>两个约束分别决定头数和头宽</h3>
+<p>一次乘加算两个浮点操作。查询和键做点积，再用权重乘值，每对查询头与候选 token 要做 \(2(d_h+d_v)\) 次矩阵浮点操作，算一次指数。若内存流量主要来自读取所选 KV，同组的 \(G\) 个头复用这份数据，式 (21)–(22) 给出</p>
+<div class="math">$$\frac{F_{\rm MMA}}{\mathrm{IO}}\approx\frac{2G(d_h+d_v)}{s_{\rm KV}},\qquad \frac{F_{\rm MMA}}{N_{\exp}}=2(d_h+d_v)$$</div>
+<p><b>推算</b>　代入 \(G=128,\ d_h=256,\ d_v=192\)，每次指数对应 896 次矩阵浮点操作。按每个所选 FP8 主向量 256 字节算，理想复用下约为 448 FLOP/字节。前者衡量能用多少矩阵计算掩盖指数开销，后者衡量读一次能做多少计算。实际流量还包括查询、输出及其他开销。</p>
+<p>宽头让矩阵计算更容易掩盖 <abbr title="Special Function Unit">SFU</abbr> 上的指数延迟（Zadouri et al., 2026），却会占用更多片上空间。反向还得同时保存梯度和中间量，继续增宽可能迫使计算块变小，抵消复用收益。</p>
+<h3>前向错开执行，反向合并写回</h3>
+<p>前向延续分块注意力的思路（Dao et al., 2022），把多个 16-token 逻辑块收集到连续的片上空间。读取图 11 时，沿同一列对照矩阵乘、softmax、重缩放三行。</p>
+<figure class="fig" id="fig11">
+<img src="figs/fig11.png" alt="图11。当前块算指数时，矩阵单元可算下一块的 QK 或上一块的 PV。若归一化参考值改变，之前累积的输出要按新尺度修正，遍历结束才做最终除法。">
+<figcaption>
+<b>Figure 11:</b> <span lang="en">MSA2 sparse attention forward pipeline. Softmax overlaps with MMA, with output correction scheduled separately. \(P\) and \(U\) denote the unnormalized weights and output accumulator; \(\alpha\) is the softmax scale, and \(m\), \(\ell\), \(r\) are the row-wise normalization reference, denominator, and rescaling factor.</span>
+<span class="zh">当前块算指数时，矩阵单元可算下一块的 QK 或上一块的 PV。若归一化参考值改变，之前累积的输出要按新尺度修正，遍历结束才做最终除法。</span>
+<span class="pgref">报告 p.24</span>
+</figcaption>
+</figure>
+<p>反向固定每个查询，跨块累积 \(dQ\)，保留的归一化统计量用来重算概率。若反过来固定每个逻辑 KV 块，查询和输出梯度就会被反复读取。按式 (25) 的操作数读取模型，两种内循环的读量比为 \(G/B=128/16=8\)（推算），仅适用于该项。</p>
+<figure class="fig" id="fig12">
+<img src="figs/fig12.png" alt="图12。不同查询会更新同一位置的 KV 梯度。算子先在片上合并两路贡献，再把同一线程持有的四个离散分量连续排放，以便一次提交四个 FP32 原子更新，最后恢复原布局。">
+<figcaption>
+<b>Figure 12:</b> <span lang="en">MSA2 sparse attention backward. (a) Backward pipeline. (b) Fake accumulator layout for vectorized atomic updates on four FP32 elements and postprocessing that restores the original layout. \(P\) denotes normalized probabilities, \(\delta = \mathrm{rowsum}(O\odot dO)\), and \(C_A, C_B\) are transposed KV-gradient accumulators.</span>
+<span class="zh">不同查询会更新同一位置的 KV 梯度。算子先在片上合并两路贡献，再把同一线程持有的四个离散分量连续排放，以便一次提交四个 FP32 原子更新，最后恢复原布局。</span>
+<span class="pgref">报告 p.25</span>
+</figcaption>
+</figure>
+<p><b>推算</b>　式 (26) 中，共享后逻辑原子读改写流量为分开存储时的 \(256/(256+192)\approx57.1\%\)。该比例只涉及 KV 梯度的全局累积，无法直接换成反向总时间。</p>
+<h3>压缩后，Top-k 仍有 65,536 个候选</h3>
+<p>按文中 1M 的口径，\(2^{20}/16=65{,}536\) 个块正好用 16 位无符号编号（推算）。每个编号与一个保序的 16 位 FP16 分数编码合成 32 位键。先采样估阈值，再扫描全集验证、按需修正，最后精确选取。精确性针对输入的有限精度分数，早先把四键合一的近似仍在。</p>
+<p>KL 反向也按查询组织。一个融合算子遍历保留的块，重算师生概率，依次合并主头、窗口内的贡献，随即计算梯度。中间概率和分数梯度留在片上，避免为训练索引器额外写出大张量。</p>
+<figure class="fig" id="fig13">
+<img src="figs/fig13.png" alt="图13。以 MSA 为 1，MSA2 在 BF16 前向、反向分别为 3.98×、1.54×，FP8 预填充、解码为 4.48×、8.00×。纵轴是有效稀疏注意力 TFLOP/s。">
+<figcaption>
+<b>Figure 13:</b> <span lang="en">Relative sparse attention kernel TFLOP/s across BF16 training and FP8 inference workloads for QSA, GLM DSA, DeepSeek-V4-Pro Compressed Sparse Attention (CSA), MSA, and MSA2 (MSA = 1×).</span>
+<span class="zh">以 MSA 为 1，MSA2 在 BF16 前向、反向分别为 3.98×、1.54×，FP8 预填充、解码为 4.48×、8.00×。纵轴是有效稀疏注意力 TFLOP/s。</span>
+<span class="pgref">报告 p.26</span>
+</figcaption>
+</figure>
+<div class="note"><b>读图边界</b>　各方法用各自模型的头配置，反向还把概率重算计入有效操作量。比较一次解码耗时，需用各自实际工作量除以各自吞吐率，再计入索引、专家计算和未被覆盖的通信与读取。图 13 单独无法给出整机 tokens/s 倍数。</div>
+<h3>MagiSparse 如何分配不等长的因果工作？</h3>
+<p>主分支只有一个 KV 头，作者选择 <abbr title="Context Parallelism">CP</abbr> 切分序列，在 MagiAttention（Tao and Huang, 2025）基础上实现 MagiSparse。等分 token 数会把历史最长的查询集中到少数卡。调度器按因果掩码面积从大到小分配片段，优先交给还有容量、负载最轻的卡。另一种结合拓扑的策略尽量把短文档放在同一节点。</p>
+<figure class="fig" id="fig14">
+<img src="figs/fig14.png" alt="图14。两卡各 360 个查询，且各承担 45,180 对合法查询和键。同文档片段可指向同一份物理 KV 前缀，片段重新排列后仍按原来的因果边界读取。">
+<figcaption>
+<b>Figure 14:</b> <span lang="en">Balanced context-parallel partitioning with shared-prefix KV. (a) CP0 and CP1 each receive 360 query tokens and 45,180 valid causal query–key pairs. (b) CP1 packs four query chunks and locates their shared KV starts via fragment_indices (hatching: prefix reused by \(c_0\) and \(c_1\); squares/dots: KV starts and representative causal endpoints).</span>
+<span class="zh">两卡各 360 个查询，且各承担 45,180 对合法查询和键。同文档片段可指向同一份物理 KV 前缀，片段重新排列后仍按原来的因果边界读取。</span>
+<span class="pgref">报告 p.28</span>
+</figcaption>
+</figure>
+<p>图 15 有个容易忽略的依赖关系。前向还没完成 Top-k，就已经可以传主 KV，因为传输范围能从文档边界和因果掩码预先算出。这样每层可以重用元数据，通信也能提前开始。</p>
+<figure class="fig" id="fig15">
+<img src="figs/fig15.png" alt="图15。主投影期间交换索引键，索引打分期间交换主 KV。反向同样利用另一分支的计算，覆盖历史交换和梯度归约。">
+<figcaption>
+<b>Figure 15:</b> <span lang="en">Communication–computation overlap between the Index Branch and Main Branch in MagiSparse: (a) forward pass overlapping index and Main KV exchanges with projections and index scoring; (b) backward pass with core-attention recomputation overlapping KV exchanges and gradient reductions with branch backward computation.</span>
+<span class="zh">主投影期间交换索引键，索引打分期间交换主 KV。反向同样利用另一分支的计算，覆盖历史交换和梯度归约。</span>
+<span class="pgref">报告 p.29</span>
+</figcaption>
+</figure>
+<h3>单个查询很稀疏，整张卡却可能要读大部分历史</h3>
+<p>一张卡负责很多个查询，传输最少也要覆盖它们所选块的并集。并集与可见历史越接近，等待 Top-k 再动态筛选的收益就越小。</p>
+<figure class="fig" id="fig16">
+<img src="figs/fig16.png" alt="图16。图中 200 条 24K 样本显示，多个查询的选择叠加后能覆盖大部分可见块。正文报告短于 100K 的序列中覆盖率超过 95%。">
+<figcaption>
+<b>Figure 16:</b> <span lang="en">Visible-KV coverage of the per-rank Top-\(k\) union in short contexts. (a) Causal Top-\(k\) map on one CP rank (dark: forced sink/local blocks; light: indexer selections). (b) Fraction of visible KV blocks covered vs. chunk end position on 200 24K samples (lines: 68-layer mean; bands: P10–P90 across layers).</span>
+<span class="zh">图中 200 条 24K 样本显示，多个查询的选择叠加后能覆盖大部分可见块。正文报告短于 100K 的序列中覆盖率超过 95%。</span>
+<span class="pgref">报告 p.29</span>
+</figcaption>
+</figure>
+<figure class="fig" id="fig17">
+<img src="figs/fig17.png" alt="图17。在 CP=64、1,000 个 512K 打包微批次上，相对全量交换，按变长因果掩码裁剪减量 68.7%，精确 Top-k 并集可减 79.6%。后者额外节省的是原全量的 10.9 个百分点。">
+<figcaption>
+<b>Figure 17:</b> <span lang="en">Per-rank KV communication volume under CP = 64 comparing Full KV set, Varlen causal mask, and Top-\(k\) idx union (mean and P10–P90 over all layers and 1,000 512K packing microbatches). Relative to Full KV set, Varlen causal mask and Top-\(k\) idx union reduce volume by 68.7% and 79.6%, respectively.</span>
+<span class="zh">在 CP=64、1,000 个 512K 打包微批次上，相对全量交换，按变长因果掩码裁剪减量 68.7%，精确 Top-k 并集可减 79.6%。后者额外节省的是原全量的 10.9 个百分点。</span>
+<span class="pgref">报告 p.30</span>
+</figcaption>
+</figure>
+<p>实际采用预计算的掩码裁剪。跨节点时，若同一段历史在目标节点有多个接收者，先跨网传一次再在节点内分发，反向梯度则先在节点内归约。进一步把出站流量先在源节点内分摊到各张网卡，避免持有长文档前缀的卡拖慢整个步骤。</p>
+<figure class="fig" id="fig18">
+<img src="figs/fig18.png" alt="图18。跨节点每卡均值从 135.8K 降至 31.0K 个 KV token。三阶段保持均值不变，把每批最忙网卡的平均发送量从两阶段的 51.4K 再降至 39.2K。图中虚线标的是单批峰值。">
+<figcaption>
+<b>Figure 18:</b> <span lang="en">Inter-node KV sent by each CP rank for one 512K packing microbatch from training, under direct (orange), 2-stage hierarchical (blue), and 3-stage hierarchical (green) exchange (0–60K magnified 4×). Dashed lines mark the per-rank maximums of this microbatch, dotted lines separate the eight nodes of the CP group, and across 1,000 microbatches, the average per-rank maximums are 266.9K, 51.4K, and 39.2K.</span>
+<span class="zh">跨节点每卡均值从 135.8K 降至 31.0K 个 KV token。三阶段保持均值不变，把每批最忙网卡的平均发送量从两阶段的 51.4K 再降至 39.2K。图中虚线标的是单批峰值。</span>
+<span class="pgref">报告 p.30</span>
+</figcaption>
+</figure>
+<div class="takeaway"><b>整理 · 两个百分比的分母</b>　68.7% 以全量 KV 交换为基准。77.2% 是裁剪之后，节点合并相对直接传输省下的跨节点流量。两者不能直接相加。节点内用复制引擎、节点间用主机发起的单边通信，尽量把计算单元留给训练。</div>
+</section>
+<section id="s8">
+<div class="sec-no">08 · 点评</div>
+<h2 class="sec">压缩到哪里才划算，哪些证据还缺一环？</h2>
+<p><b>本页判断</b>　最值得借鉴的地方，是作者把“哪一层、哪个位置要读什么”分解成三个决策。同层查询头可以共享候选集，跨层只借用早期表示，每个位置仍保留独立选择。这样的边界来自反例。表 8 提醒我们，跨层共享可能伤害多跳检索。图 24、25 说明即使平均重叠很高，少数独有的块仍可能决定答案。</p>
+<h3>用前缀复用率反推容量预算</h3>
+<p>附录 A 给出服务角度的判断。若 \(N\) 张卡各贡献 \(M_{\rm card}\) 字节的主机或 SSD 存储，全模型每个历史 token 占 \(s_{\rm tok}\) 字节，可存 \(K=NM_{\rm card}/s_{\rm tok}\) 个 token。第一次见到的前缀以及永远不再复用的内容构成命中率的上限约束。</p>
+<figure class="fig" id="fig19">
+<img src="figs/fig19.png" alt="图19。曲线是示意图。拐点左侧，压缩能使更多活跃前缀留到下次使用。越过拐点后，继续压缩换回的命中很少。这里的前缀命中与解码时一个已选 KV 块是否在显存中是两件事。">
+<figcaption>
+<b>Figure 19:</b> <span lang="en">Schematic of the prefix-cache hit rate \(h\) versus the number of cached tokens \(K\). On the capacity-bound side, increasing \(K\) raises \(h\) sharply; on the diminishing-returns side, \(h\) saturates at the cold-miss ceiling \(h_\infty\) and further KV compression adds few hits while putting model quality at risk.</span>
+<span class="zh">曲线是示意图。拐点左侧，压缩能使更多活跃前缀留到下次使用。越过拐点后，继续压缩换回的命中很少。这里的前缀命中与解码时一个已选 KV 块是否在显存中是两件事。</span>
+<span class="pgref">报告 p.36</span>
+</figcaption>
+</figure>
+<p>还有第二个约束。命中率 \(h\) 上升，重算的输入减少，按未命中负载配置的预填充卡数也随之减少。每张剩下的卡反而要接收更多命中数据。若单卡预填充吞吐为 \(\mu_p\)，式 (28) 要求</p>
+<div class="math">$$b_p=\frac{h}{1-h}\,\mu_p s_{\rm tok}\le B_{\rm io}$$</div>
+<p>因此应把工作负载的复用曲线、缓存单价和实际带宽一起代入，再评估能否保留更多表示能力。仅凭图 19 找不到适用于其他集群的具体最优点。</p>
+<div class="tbl-wrap"><table class="data wrap"><caption>技术来源一览（整理，§§2–5）</caption><thead><tr><th>组件</th><th>论文引用的工作</th><th>MSA2 的选择</th></tr></thead><tbody><tr><td>分块稀疏注意力</td><td>MSA（Lai et al., 2026）</td><td>保留索引和主分支，同一位置的所有头共用一组 16-token 块。</td></tr><tr><td>头与缓存</td><td>GQA（Ainslie et al., 2023）、MQA（Shazeer, 2019）</td><td>一个 KV 头服务 128 个查询头，层内共用键值向量。</td></tr><tr><td>位置编码</td><td>RoPE（Su et al., 2024）、VO-RoPE（Su, 2025）</td><td>键保留旋转维度，值直接读取 192 个未旋转维度。</td></tr><tr><td>跨层调度</td><td>HiSparse（Xie et al., 2026）、SparDA（Fu et al., 2026）</td><td>目标层自己的索引器提前两层决定本次实际读取的块。</td></tr><tr><td>算子与并行</td><td>FlashAttention（Dao et al., 2022）、MagiAttention（Tao and Huang, 2025）</td><td>分离逻辑块与计算块，按可见范围和节点层级安排传输。</td></tr></tbody></table></div>
+<p>引用沿用论文的行内标注，相关工作也包括对照方案。本页未逐条核对外部参考文献。</p>
+<h3>作者明确指出的局限</h3>
+<p>固定窗口压缩对单 token 键的位置敏感。作者提出研究对边界更稳健的方案，或按内容自适应压缩。附录 G 的聚类实验给出了保留离群键的证据，也展示了迭代和离散分组会怎样增加写缓存与训练的难度。</p>
+<h3>本文未披露、值得补测的项目</h3>
+<ul><li><b>端到端延迟。</b>在相同设备、批量、历史长度和输出质量要求下，拆出索引、主注意力、专家通信和未隐藏读取的耗时，报告整机吞吐和尾延迟。这样才能从图 13 走到用户等待时间。</li><li><b>压缩后的耗时。</b>照表 6 的六档历史长度补测 4× 后的打分、Top-k 和预填充总时间，检验瓶颈是否随长度迁移。</li><li><b>关键层能否迁移。</b>固定表 11 的五层，在独立的代码标识符、短字段和多语言键上测试，按窗内位置分组，同时记录索引显存和读取代价。</li><li><b>并行训练的剩余等待。</b>在 512K 和 1M 下同时记录跨卡字节数、最慢卡时间和每步耗时，分离裁剪、合并和网卡分摊三项收益。</li></ul>
+<div class="takeaway"><b>读完带走的判断</b>　共享让小块计算可行，前瞻让读取可以提前，索引压缩降低提前计算的工作量。评价这三个设计时，分别看有效计算吞吐、读取能否按时完成，以及最容易漏掉的检索目标。</div>
+</section>
+<section id="s9">
+<div class="sec-no">09 · 术语</div>
+<h2 class="sec">术语速查</h2>
+<div class="tbl-wrap"><table class="data wrap"><caption>缩写与本文用法</caption><thead><tr><th>缩写</th><th>全称</th><th>在本文中的含义</th></tr></thead><tbody>
+<tr><td>GQA</td><td>Grouped-Query Attention</td><td>一组查询头共用一个 KV 头。</td></tr>
+<tr><td>MQA</td><td>Multi-Query Attention</td><td>所有查询头共用一个 KV 头。K 与 V 是否共用向量是另一项选择。</td></tr>
+<tr><td>RoPE</td><td>Rotary Position Embedding</td><td>用位置相关的旋转编码相对位置。</td></tr>
+<tr><td>LSE</td><td>Log-Sum-Exp</td><td>指数和的对数，决定一个头的归一化尺度。</td></tr>
+<tr><td>KL</td><td>Kullback–Leibler divergence</td><td>衡量学生分布与教师目标的差异。</td></tr>
+<tr><td>MK</td><td>Multi-Key retrieval</td><td>从多组键值中查找指定键对应的值。</td></tr>
+<tr><td>NIAH</td><td>Needle in a Haystack</td><td>把指定证据插入长文本，检测能否准确找回。</td></tr>
+<tr><td>MMA</td><td>Matrix Multiply-Accumulate</td><td>矩阵乘法与累加，对应 GPU 矩阵单元的主要工作。</td></tr>
+<tr><td>SFU</td><td>Special Function Unit</td><td>执行指数等特殊函数的硬件单元。</td></tr>
+<tr><td>CP</td><td>Context Parallelism</td><td>在多张卡之间切分同一长序列的计算。</td></tr>
+<tr><td>EP</td><td>Expert Parallelism</td><td>把不同专家分布在多张卡上，按路由交换 token。</td></tr>
+<tr><td>SWA</td><td>Sliding Window Attention</td><td>只关注局部窗口。表 8 的 1-SWA 让各层自留当前 token。</td></tr>
+<tr><td>TFLOP/s</td><td>Trillion floating-point operations per second</td><td>图 13 用有效运算量计算这一速率。</td></tr>
+</tbody></table></div>
+</section>
+</main>
+<button class="back-top" id="backTop" aria-label="回到顶部">↑</button>
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="图表预览">
+  <button class="lb-close" id="lbClose" aria-label="关闭">×</button>
+  <img id="lbImg" alt="">
+  <div class="lb-cap" id="lbCap"></div>
+</div>
+<footer><div class="wrap">
+<p><a href="../../index.html">合集首页</a>　·　<a href="../../efficient-inference/minimax-m4/index.html">MiniMax-M4</a>　·　<a href="../../efficient-inference/mflashkv/index.html">MFlashKV</a>　·　<a href="https://github.com/MiniMax-AI/MSA/blob/main/docs/MiniMax_Sparse_Attention_v2.pdf">原文 PDF</a></p>
+<p>本页 29 图、13 表均以 300 DPI 从原文高清提取，保持原始比例。原图表版权归作者及权利人所有。</p></div></footer>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js" integrity="sha384-cMkvdD8LoxVzGF/RPUKAcvmm49FQ0oxwDF3BGKtDXcEc+T1b2N+teh/OJfpU0jr6" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js" integrity="sha384-hCXGrW6PitJEwbkoStFjeJxv+fSOOQKOPbJxSfM6G5sWZjAyWhXiTIIAmQqnlLlh" crossorigin="anonymous" onload="renderMathInElement(document.body, {delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],throwOnError:false});"></script>
+<script>
+(function(){
+  // 深色模式:记忆偏好,默认跟随系统
+  var KEY = 'pr-theme';
+  function apply(t){
+    document.documentElement.setAttribute('data-theme', t);
+    try{ localStorage.setItem(KEY, t); }catch(e){}
+  }
+  var saved = null;
+  try{ saved = localStorage.getItem(KEY); }catch(e){}
+  if (!saved) saved = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  apply(saved);
+  document.querySelector('.theme-toggle').addEventListener('click', function(){
+    var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    apply(cur);
+  });
+
+  // lightbox:点击图片查看原图
+  var lb = document.getElementById('lightbox'), lbImg = document.getElementById('lbImg'), lbCap = document.getElementById('lbCap');
+  var opener;
+  function openLb(img){
+    opener=img;
+    lbImg.src = img.currentSrc || img.src;
+    lbImg.alt = img.alt || '';
+    var cap = img.closest('figure');
+    lbCap.textContent = cap ? cap.querySelector('figcaption .zh, figcaption .ex').innerText.replace(/\s+/g, ' ').trim() : '';
+    lb.classList.add('open');
+    document.getElementById('lbClose').focus({preventScroll:true});
+    document.body.style.overflow = 'hidden';
+  }
+  function closeLb(){
+    if(!lb.classList.contains('open')) return;
+    lb.classList.remove('open','full'); document.body.style.overflow = '';
+    if(opener) opener.focus({preventScroll:true});
+  }
+  lbImg.addEventListener('click',function(e){
+    var rect=lbImg.getBoundingClientRect(), fx=(e.clientX-rect.left)/rect.width, fy=(e.clientY-rect.top)/rect.height;
+    if(lb.classList.toggle('full')){
+      lb.scrollLeft=lbImg.offsetLeft+lbImg.offsetWidth*fx-lb.clientWidth/2;
+      lb.scrollTop=lbImg.offsetTop+lbImg.offsetHeight*fy-lb.clientHeight/2;
+    }
+  });
+  lb.addEventListener('keydown',function(e){
+    if(e.key==='Tab'){e.preventDefault();document.getElementById('lbClose').focus();}
+  });
+  document.querySelectorAll('figure.fig img').forEach(function(img){
+    img.tabIndex=0; img.setAttribute('role','button');
+    img.addEventListener('keydown',function(e){
+      if(e.key==='Enter'||e.key===' '){e.preventDefault();openLb(img);}
+    });
+    img.addEventListener('click', function(){ openLb(img); });
+  });
+  document.getElementById('lbClose').addEventListener('click', closeLb);
+  lb.addEventListener('click', function(e){ if (e.target === lb) closeLb(); });
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape') closeLb(); });
+
+  // 回到顶部
+  var bt = document.getElementById('backTop');
+  window.addEventListener('scroll', function(){
+    if (window.scrollY > 500) bt.classList.add('show'); else bt.classList.remove('show');
+  });
+  bt.addEventListener('click', function(){ window.scrollTo({top:0, behavior:'smooth'}); });
+
+  // 阅读进度条 + 窄屏章节条自动跟随当前小节
+  var pr = document.getElementById('readProgress');
+  var bar = document.querySelector('.topbar .linkbar');
+  var jumpLinks = bar ? [].slice.call(bar.querySelectorAll('a')) : [];
+  function syncProgress(){
+    var h = document.documentElement.scrollHeight - window.innerHeight;
+    var y = window.scrollY || document.documentElement.scrollTop;
+    if (pr) pr.style.transform = 'scaleX(' + (h > 0 ? Math.min(1, Math.max(0, y / h)) : 0) + ')';
+    if (!jumpLinks.length) return;
+    // 高亮当前小节对应 chip
+    var active = null;
+    for (var i = 0; i < jumpLinks.length; i++){
+      var t = document.getElementById(jumpLinks[i].getAttribute('href').slice(1));
+      if (t && t.getBoundingClientRect().top <= 122) active = jumpLinks[i];
+    }
+    document.querySelectorAll('.links .jump').forEach(function(a){
+      if(active && a.hash===active.hash) a.setAttribute('aria-current','location');
+      else a.removeAttribute('aria-current');
+    });
+    for (var j = 0; j < jumpLinks.length; j++){
+      if (jumpLinks[j] === active){
+        jumpLinks[j].style.color = 'var(--accent)';
+        jumpLinks[j].style.borderColor = 'var(--accent)';
+        // 让当前 chip 滚入可视区(仅窄屏条内部滚动,不影响页面)
+        if (active.offsetLeft < bar.scrollLeft ||
+            active.offsetLeft + active.offsetWidth > bar.scrollLeft + bar.clientWidth){
+          bar.scrollLeft = Math.max(0, active.offsetLeft - 16);
+        }
+      } else {
+        jumpLinks[j].style.color = '';
+        jumpLinks[j].style.borderColor = '';
+      }
+    }
+  }
+  var ticking = false;
+  window.addEventListener('scroll', function(){
+    if (!ticking){
+      ticking = true;
+      (window.requestAnimationFrame || setTimeout)(function(){ syncProgress(); ticking = false; });
+    }
+  }, {passive:true});
+  window.addEventListener('resize', syncProgress);
+  syncProgress();
+  document.querySelectorAll('.trial').forEach(function(group){
+    var choices=group.querySelectorAll('button'), results=group.querySelectorAll('.result');
+    function choose(i){
+      choices.forEach(function(btn,j){btn.setAttribute('aria-pressed',String(i===j));results[j].hidden=i!==j;});
+    }
+    choices.forEach(function(b,i){b.addEventListener('click',function(){choose(i);});});
+    choose(0);
+  });
+  document.querySelector('.lang-toggle').addEventListener('click',function(){
+    var section=document.querySelector('.links .jump[aria-current]');
+    if(section) this.hash=section.hash;
+  });
+})();
+</script>
+
+</body>
+</html>

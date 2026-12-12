@@ -1,0 +1,846 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MFlashKV · 给远程 SSD 留出一层时间 | 论文精读</title>
+<meta name="description" content="把选块提前到前两层，让 GPU 在等待历史数据时继续计算。最后一页能否在注意力开始前到达？">
+<meta name="keywords" content="MFlashKV, MiniMax-M4, 2-layer lookahead, Exact LRU, RDMA, NVMe">
+<meta property="og:type" content="article">
+<meta property="og:title" content="MFlashKV · 给远程 SSD 留出一层时间 | 论文精读">
+<meta property="og:description" content="把选块提前到前两层，让 GPU 在等待历史数据时继续计算。最后一页能否在注意力开始前到达？">
+<meta property="og:url" content="https://qqtang-code.github.io/Paper-Reading-Collection/efficient-inference/mflashkv/">
+<meta property="og:image" content="https://qqtang-code.github.io/Paper-Reading-Collection/efficient-inference/mflashkv/figs/fig1.png">
+<meta name="theme-color" content="#163665">
+<link rel="canonical" href="https://qqtang-code.github.io/Paper-Reading-Collection/efficient-inference/mflashkv/">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css" integrity="sha384-5TcZemv2l/9On385z///+d7MSYlvIEw9FuZTIdZ14vJLqWphw7e7ZPuOiCHJcFCP" crossorigin="anonymous">
+<style>
+  /* ===== 图文配合精读页样式(paper-reading-html skill v2)===== */
+  :root{
+    --bg:#f6f8fb; --card:#ffffff; --ink:#1b2432; --muted:#5c6675;
+    --accent:#2f5bd9; --accent-soft:#e8edfb; --teal:#0d8a6d; --teal-soft:#e3f4ee;
+    --border:#dde3ec; --th-bg:#eef1f7; --code-bg:#f3f5f9;
+    --topbar-bg:rgba(255,255,255,.85); --shadow:0 2px 14px rgba(16,30,60,.10);
+    --hl-yellow:#fff3bf;
+  }
+  html[data-theme="dark"]{
+    --bg:#0f1420; --card:#171e2d; --ink:#e8ecf4; --muted:#9aa6ba;
+    --accent:#6e95f5; --accent-soft:#1d2a47; --teal:#3dd6ae; --teal-soft:#0f2e26;
+    --border:#26314a; --th-bg:#1c2436; --code-bg:#131a29;
+    --topbar-bg:rgba(15,20,32,.88); --shadow:0 2px 14px rgba(0,0,0,.45);
+    --hl-yellow:#4a3a10;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0; padding:0; background:var(--bg); color:var(--ink);
+       font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+       line-height:1.85; font-size:16px; transition:background .25s ease,color .25s ease}
+  .wrap{max-width:1180px; margin:0 auto; padding:0 28px}
+
+  /* 顶部常驻导航 */
+  .topbar{position:sticky; top:0; z-index:60; background:var(--topbar-bg);
+          backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+          border-bottom:1px solid var(--border); transition:background .25s ease}
+  /* 阅读进度条:贴在顶栏底边,纯 CSS transform 驱动 */
+  .topbar .progress{position:absolute; left:0; bottom:-1px; height:2px; width:100%;
+                    background:var(--accent); transform:scaleX(0); transform-origin:0 50%;
+                    opacity:.9; pointer-events:none}
+  @media print{.topbar .progress{display:none!important}}
+  .topbar .inner{max-width:1180px; margin:0 auto; padding:10px 28px; display:flex; align-items:center; gap:14px}
+  .topbar .brand{font-weight:800; font-size:15px; color:var(--ink); text-decoration:none; white-space:nowrap}
+  .topbar .brand span{color:var(--accent)}
+  .topbar .links{display:flex; gap:14px; margin-left:auto; align-items:center}
+  .topbar a.jump{font-size:13px; color:var(--muted); text-decoration:none; white-space:nowrap}
+  .topbar a.jump:hover{color:var(--accent)}
+  .theme-toggle{border:1px solid var(--border); background:var(--card); color:var(--ink);
+                border-radius:8px; padding:4px 10px; font-size:12.5px; cursor:pointer}
+  .theme-toggle:hover{border-color:var(--accent)}
+  /* 窄屏:桌面章节链接隐藏,改用可横向滚动的章节条(不占高度、无需 JS 抽屉) */
+  .topbar .linkbar{display:none}
+  @media (max-width:860px){
+    .topbar a.jump{display:none}
+    .topbar .inner{flex-wrap:wrap; gap:8px 10px; padding:9px 18px 8px}
+    .topbar .links{gap:8px}
+    .topbar .linkbar{display:flex; order:3; width:100%; gap:8px; overflow-x:auto;
+                     scrollbar-width:none; -ms-overflow-style:none; padding:2px 0 3px;
+                     margin:0; -webkit-overflow-scrolling:touch}
+    .topbar .linkbar::-webkit-scrollbar{display:none}
+    .topbar .linkbar a{flex:0 0 auto; font-size:12.5px; color:var(--muted); text-decoration:none;
+                       white-space:nowrap; padding:4px 11px; border:1px solid var(--border);
+                       border-radius:999px; background:var(--card)}
+    .topbar .linkbar a:hover,.topbar .linkbar a:focus-visible{color:var(--accent); border-color:var(--accent)}
+  }
+  @media print{.topbar .linkbar{display:none!important}}
+
+  header.hero{background:linear-gradient(135deg,#1f2c52 0%,#2f5bd9 60%,#3f7de0 100%);
+              color:#fff; padding:60px 0 52px; margin:0}
+  header.hero .kicker{font-size:13px; letter-spacing:.18em; text-transform:uppercase; opacity:.85; font-weight:600}
+  header.hero h1{font-size:33px; line-height:1.35; margin:14px 0 10px; font-weight:800}
+  header.hero .subtitle{font-size:17px; opacity:.92; max-width:900px}
+  header.hero .meta{margin-top:22px; font-size:13.5px; opacity:.9; display:flex; flex-wrap:wrap; gap:8px 22px}
+  header.hero .meta a{color:#cfe0ff; text-decoration:none}
+  .pill{display:inline-block; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.28);
+        padding:2px 12px; border-radius:999px; font-size:12.5px; margin:0 6px 6px 0}
+
+  .toc{background:var(--card); border:1px solid var(--border); border-radius:12px;
+       padding:22px 28px; margin:36px auto; max-width:900px}
+  .toc ol{margin:0; padding-left:22px; columns:2; column-gap:40px}
+  .toc li{margin:4px 0; font-size:14.5px}
+  .toc a{color:var(--accent); text-decoration:none}
+
+  section{margin:56px 0}
+  h2.sec{font-size:26px; font-weight:800; margin:0 0 6px; padding-bottom:10px; border-bottom:3px solid var(--accent); display:inline-block}
+  .sec-no{font-size:13px; color:var(--accent); font-weight:700; letter-spacing:.14em; text-transform:uppercase; margin-bottom:4px}
+  h3{font-size:19px; margin:32px 0 10px; font-weight:700}
+  h4{font-size:16.5px; margin:22px 0 8px; font-weight:700}
+  p{margin:10px 0}
+  .lead{font-size:17px; color:#38404f}
+  html[data-theme="dark"] .lead{color:#c6cedd}
+  strong{font-weight:700}
+  .muted{color:var(--muted)}
+
+  /* 术语缩略词 */
+  abbr[title]{text-decoration:underline dotted; cursor:help; text-decoration-color:var(--accent)}
+
+  .note{background:var(--accent-soft); border-left:4px solid var(--accent);
+        border-radius:0 10px 10px 0; padding:13px 20px; margin:16px 0; font-size:15px}
+  .takeaway{background:var(--teal-soft); border-left:4px solid var(--teal);
+            border-radius:0 10px 10px 0; padding:13px 20px; margin:16px 0; font-size:15px}
+  .kv{display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:14px; margin:18px 0}
+  .kv .item{background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px 18px}
+  .kv .k{font-size:12.5px; color:var(--muted); font-weight:600; letter-spacing:.04em}
+  .kv .v{font-size:16.5px; font-weight:700; margin-top:2px}
+  .kv .v small{font-weight:400; color:var(--muted); font-size:12.5px; display:block}
+
+    /* 公式:KaTeX 渲染(display 用 $$…$$,内联用反斜线括号;避免 Unicode 组合字符) */
+  .math{background:var(--code-bg); border:1px solid var(--border); border-radius:10px;
+        padding:14px 22px; margin:14px auto; max-width:820px; text-align:center;
+        overflow-x:auto}
+  .math .katex-display{margin:0}
+  .math>.katex{font-size:1.06rem}
+  p .katex, li .katex{font-size:1em}
+
+  /* 图片:等比缩放,绝不裁剪;点击看原图 */
+  figure.fig{margin:20px 0 8px; padding:0}
+  figure.fig img{display:block; margin:0 auto; max-width:100%; height:auto;
+                 border:1px solid var(--border); border-radius:8px; background:#fff; cursor:zoom-in}
+  figure.fig figcaption{margin:0; padding:9px 2px 0; border-top:1px solid var(--border);
+                        font-size:13px; line-height:1.72; color:var(--muted)}
+  figure.fig figcaption b{color:var(--ink); font-weight:600}
+  /* 中文解读是图注主体:给足字号与对比度,英文原句降为次要信息 */
+  figure.fig figcaption .zh{display:block; margin-top:5px; color:#333c4b; font-size:14px}
+  html[data-theme="dark"] figure.fig figcaption .zh{color:#cdd5e3}
+  figure.fig figcaption .pgref{display:block; margin-top:6px; font-size:11.5px; color:var(--muted); opacity:.8}
+  .zoom-hint{font-size:12px; color:var(--muted); text-align:center; margin:4px 0 0; opacity:.85}
+
+  /* lightbox 全图查看 */
+  .lightbox{position:fixed; inset:0; z-index:200; background:rgba(5,10,23,.92);
+            display:none; align-items:center; justify-content:center; flex-direction:column; padding:20px}
+  .lightbox.open{display:flex}
+  .lightbox img{max-width:96vw; max-height:86vh; object-fit:contain; border-radius:6px; background:#fff}
+  .lightbox .lb-cap{color:#dfe6f5; font-size:13.5px; margin-top:14px; max-width:900px; text-align:center}
+  .lightbox .lb-close{position:absolute; top:18px; right:28px; color:#fff; font-size:34px; line-height:1;
+                      cursor:pointer; opacity:.8; background:none; border:none}
+  .lightbox .lb-close:hover{opacity:1}
+
+  table.data{border-collapse:collapse; margin:0 auto; font-size:13.5px; line-height:1.5; background:var(--card)}
+  table.data caption{caption-side:top; text-align:left; font-weight:700; font-size:14px; padding:10px 4px; color:var(--ink)}
+  table.data th{background:var(--th-bg); border:1px solid var(--border); padding:7px 11px; font-weight:700; white-space:nowrap}
+  table.data td{border:1px solid var(--border); padding:6px 11px; text-align:center; white-space:nowrap}
+  table.data td:first-child, table.data th:first-child{text-align:left}
+  table.data.wrap td{white-space:normal; text-align:left; vertical-align:top}
+  table.data.wrap th{white-space:normal}
+  table.data.wrap td:first-child{font-weight:600}
+  table.data tr.hl td{background:#eef3ff; font-weight:700}
+  html[data-theme="dark"] table.data tr.hl td{background:#23304f}
+  table.data tbody tr:nth-child(even):not(.hl) td{background:#fafbfd}
+  html[data-theme="dark"] table.data tbody tr:nth-child(even):not(.hl) td{background:#141b29}
+  .tbl-wrap{overflow-x:auto; margin:14px 0; border-radius:10px}
+  .tbl-wrap .data{border:1px solid var(--border)}
+  .tbl-note{font-size:13.5px; color:var(--muted); margin:8px 0 14px; text-align:center}
+
+  ul.tight{margin:8px 0; padding-left:22px}
+  ul.tight li{margin:5px 0}
+
+  .back-top{position:fixed; right:26px; bottom:30px; z-index:90; width:44px; height:44px; border-radius:50%;
+            background:var(--accent); color:#fff; border:none; font-size:20px; cursor:pointer;
+            box-shadow:var(--shadow); display:none}
+  .back-top.show{display:block}
+  .back-top:hover{filter:brightness(1.1)}
+
+  footer{margin-top:70px; padding:34px 0 50px; border-top:1px solid var(--border);
+         color:var(--muted); font-size:13.5px; text-align:center}
+
+  /* 打印 */
+  @media print{
+    .topbar,.back-top,.theme-toggle,.lightbox{display:none!important}
+    body{background:#fff; color:#000}
+    figure.fig{break-inside:avoid}
+    .tbl-wrap{break-inside:avoid}
+    a{color:#000; text-decoration:none}
+  }
+  @media (max-width:760px){
+    body{font-size:15px}
+    header.hero h1{font-size:25px}
+    .toc ol{columns:1}
+    .math{font-size:14px}
+  }
+  :root{--bg:#fbfcff;--ink:#172744;--muted:#536481;--teal:#096c61;--border:#d9e1ed}
+  .wrap{max-width:986px} main.wrap{max-width:950px}
+  .topbar .inner{max-width:1160px}
+  .topbar .brand span{font-weight:500;margin-left:6px}
+  .topbar .jump[aria-current]{font-weight:650;color:var(--accent)}
+  a{color:var(--accent);text-underline-offset:.18em}
+  a:hover{text-decoration:underline}
+  .lang-toggle,.theme-toggle{border:1px solid var(--border);background:var(--card);color:var(--ink);min-height:32px;line-height:22px;border-radius:7px;padding:4px 10px;font-size:13px;cursor:pointer;text-decoration:none;font-weight:650;white-space:nowrap}
+  .theme-toggle{font-size:20px;min-width:35px;padding:3px 6px}
+  .lang-toggle:hover,.theme-toggle:hover{border-color:var(--accent);color:var(--accent)}
+  header.hero{background:linear-gradient(110deg,#122443 0%,#193660 58%,#204a82);padding:43px 0 36px}
+  header.hero.system{background:linear-gradient(110deg,#0c2439,#10394d 58%,#155269)}
+  header.hero .kicker{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;font-size:12px;color:#ddebff;letter-spacing:.11em;opacity:1}
+  header.hero .kicker a{color:inherit;text-decoration:none}
+  header.hero h1{font-size:clamp(32px,4.2vw,49px);letter-spacing:-.03em;line-height:1.21;margin:28px 0 14px;text-wrap:balance}
+  header.hero h1 small{display:block;font-size:.63em;letter-spacing:-.016em;margin-top:9px;font-weight:600}
+  header.hero .subtitle{font-size:17px;max-width:780px;line-height:1.72}
+  header.hero .meta{display:block;opacity:1;color:#dbeaff;line-height:1.55;font-size:14px;border-top:1px solid #ffffff35;padding-top:17px;margin-top:21px}
+  header.hero .meta a{font-weight:650;color:white;text-underline-offset:3px}
+  header.hero .meta .paper{font-size:15px;display:block;margin-bottom:6px}
+  .topics{margin-top:18px}.pill{color:#edf5ff;background:#ffffff0c}
+  .toc{margin:30px auto 42px;padding:22px 26px}
+  .toc h2{font-size:17px;margin:0 0 9px}
+  .toc ol{list-style:none;padding:0;counter-reset:toc}
+  .toc li{break-inside:avoid;counter-increment:toc;margin:0;padding:4px 0 4px 31px;line-height:1.55;position:relative}
+  .toc li::before{content:counter(toc,decimal-leading-zero);position:absolute;left:0;color:var(--muted);font:12px/1.9 ui-monospace,monospace}
+  .toc a:hover,.meta a:hover,.kicker a:hover{text-decoration:underline}
+  section,figure.fig{scroll-margin-top:78px}
+  section{margin:52px 0 72px}
+  h2.sec{display:block;line-height:1.38;letter-spacing:-.018em;border:0;padding:0 0 5px;margin:0 0 10px;text-wrap:balance}
+  .sec-no{margin-bottom:6px}
+  h3{line-height:1.48;margin:32px 0 10px}
+  p{margin:13px 0}
+  section p,section li,section .note,section .takeaway,figcaption{overflow-wrap:anywhere}
+  .kv{grid-template-columns:repeat(3,1fr);gap:12px}
+  .kv .item{background:var(--card);border-radius:9px;padding:16px 18px}
+  .kv .v{color:var(--accent);font-size:24px;line-height:1.4;letter-spacing:-.02em}
+  .kv .v small{margin-top:6px;letter-spacing:0;font-size:13px}
+  .note,.takeaway{border-left-width:3px;font-size:15.5px}
+  figure.fig{margin:26px auto 19px;max-width:100%}
+  .tbl-wrap:has(figure){overflow:visible;margin:0}
+  .tbl-wrap figure.fig{margin-top:24px}
+  figure.fig img{border-radius:5px}
+  figure.fig figcaption{margin-top:10px;line-height:1.55;font-size:13px}
+  figure.fig figcaption .zh,figure.fig figcaption .ex,html[data-theme="dark"] figure.fig figcaption .zh{display:block;margin-top:7px;font-size:14.5px;line-height:1.7;color:var(--ink)}
+  figure.fig figcaption .pgref{font-size:12px;opacity:1}
+  .katex{font-size:1.03em}
+  .math{padding:17px 12px}
+  .math .katex-display{font-size:1.11em}
+  .math .katex-display>.katex{display:inline-block;min-width:100%;text-align:center}
+  table.data.wrap{width:100%;max-width:100%;padding:0;font-size:14px;line-height:1.65}
+  table.data.wrap td,table.data.wrap th{text-align:left;padding:10px 13px;overflow-wrap:anywhere}
+  table.data.wrap th{vertical-align:middle}
+  .trial{border:1px solid var(--border);border-radius:10px;background:var(--card);padding:17px 22px;margin:24px auto}
+  .trial h3{font-size:17px;margin:0 0 11px}
+  .trial button{border:1px solid var(--border);background:var(--bg);min-height:36px;padding:5px 14px;font-size:14px;font-weight:650;color:var(--ink);cursor:pointer;border-radius:6px}
+  .trial button[aria-pressed="true"]{background:var(--accent);border-color:transparent;color:#fff}
+  html[data-theme="dark"] .trial button[aria-pressed="true"]{color:#0e1527}
+  .choices{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:11px 0}
+  .result{border-top:1px solid var(--border);margin-top:15px;padding-top:10px;line-height:1.7;font-size:15px}
+  .result p{margin:6px 0}.result b{color:var(--teal)}
+  .trial .tokens{font-family:ui-monospace,monospace;font-size:16px;word-spacing:0.4em}
+  .result .line{display:flex;gap:6px 24px;align-items:baseline;flex-wrap:wrap;margin-bottom:9px}
+  .line strong{font-size:18px}.trial .muted{font-size:13px}
+  .peer{margin:18px 0;border-top:1px solid var(--border);padding-top:13px;font-size:15px}
+  #lightbox .lb-cap{line-height:1.55;max-height:18vh;overflow:auto}
+  #lightbox img{max-height:72vh;cursor:zoom-in}
+  #lightbox .lb-close{background:#0f192c;border-radius:50%;width:42px;height:42px;z-index:2;top:14px;right:14px}
+  #lightbox.full{display:block;overflow:auto;padding:0}
+  #lightbox.full img{max-width:none;max-height:none;cursor:zoom-out;margin:auto}
+  #lightbox.full .lb-close{position:fixed}
+  #lightbox.full .lb-cap{display:none}
+  .back-top{right:14px;bottom:18px}
+  @media(max-width:1030px){
+    .topbar .inner{gap:8px 10px;padding:9px 18px 8px;flex-wrap:wrap}
+    .topbar .links{gap:8px}
+    .topbar a.jump{display:none}
+    .topbar .linkbar{position:relative;display:flex;order:3;width:100%;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 0 3px}
+    .topbar .linkbar a{flex:0 0 auto;font-size:12.5px;color:var(--muted);text-decoration:none;white-space:nowrap;padding:3px 11px;border:1px solid var(--border);border-radius:999px;background:var(--card)}
+    section,figure.fig{scroll-margin-top:110px}
+  }
+  @media(max-width:690px){
+    .wrap{padding:0 18px}
+    .topbar .inner{padding:8px 12px 5px}
+    .topbar .brand{font-size:14px}
+    header.hero{padding:27px 0 22px}header.hero .kicker{font-size:10px;gap:4px;letter-spacing:.06em}
+    header.hero h1{margin:18px 0 12px}header.hero h1 small{font-size:22px;line-height:1.4}
+    header.hero .meta,header.hero .meta .paper{font-size:13px}
+    header.hero .subtitle{font-size:15px}
+    .toc{margin-top:20px;padding:17px 18px}.toc li{font-size:14px}
+    section{margin:40px 0}h2.sec{font-size:23px}h3{font-size:18px}
+    .kv{grid-template-columns:1fr;gap:7px}
+    .kv .item{padding:9px 13px;display:flex;align-items:center;justify-content:space-between;gap:6px}
+    .kv .v{font-size:18px;text-align:right}.kv .v small{font-size:12px;margin-top:2px}
+    .note,.takeaway,.trial{padding:12px 14px;font-size:14.5px}
+    .trial button{padding:4px 10px} .choices{gap:5px}
+    .math{font-size:13px}
+    table.data.wrap{font-size:12.5px;table-layout:fixed}
+    table.data.wrap :is(td,th){padding:7px 5px}
+    table.data.wrap :is(td,th):first-child{width:24%}
+    table.data.wrap :is(td,th):nth-child(2){width:32%}
+    .back-top{width:35px;height:35px}
+  }
+  @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}body{transition:none}}
+  @media print{
+    :root,html[data-theme="dark"]{--ink:#000;--muted:#334;--card:white;--bg:#fff;--border:#ccc;--accent:#143d8f;--teal:#063e33;--accent-soft:#f3f7fc;--teal-soft:#f4f8f8;--th-bg:#eee;--code-bg:#f6f7f9}
+    header.hero,header.hero.system,header.hero *{color:#000!important;background:white!important}
+    header.hero{padding:0}header.hero h1{font-size:27px}
+    .lang-toggle,.zoom-hint,.choices,.back-top,.topbar,.lightbox{display:none!important}
+    .trial [hidden]{display:block}
+    .trial{break-inside:avoid}
+    table.data tbody tr:nth-child(even) td{background:white!important}
+    h2,h3,.sec-no{break-after:avoid}
+    section{margin:28px 0} body{font-size:11pt}
+    .wrap{padding:0}
+    .math{font-size:10pt;overflow:visible}
+    figure.fig img{max-height:55vh;object-fit:contain}
+  }
+</style>
+</head>
+<body id="top">
+<nav class="topbar">
+  <div class="inner">
+    <a class="brand" href="#top">MFlashKV<span>论文精读</span></a>
+    <div class="links">
+      <a class="jump" href="#s1">速览</a>
+      <a class="jump" href="#s2">瓶颈</a>
+      <a class="jump" href="#s3">两层前瞻</a>
+      <a class="jump" href="#s4">缓存规划</a>
+      <a class="jump" href="#s5">跨节点读</a>
+      <a class="jump" href="#s6">服务实验</a>
+      <a class="jump" href="#s7">模型质量</a>
+      <a class="jump" href="#s8">点评</a>
+      <a class="jump" href="#s9">术语</a>
+      <a class="lang-toggle" href="en.html" title="Read in English" onclick="try{localStorage.setItem('pr-lang','en')}catch(e){}">EN</a>
+      <button class="theme-toggle" aria-label="切换深浅色" title="切换深浅色">◐</button>
+    </div>
+    <div class="linkbar" aria-label="章节导航">
+      <a href="#s1">速览</a>
+      <a href="#s2">瓶颈</a>
+      <a href="#s3">两层前瞻</a>
+      <a href="#s4">缓存规划</a>
+      <a href="#s5">跨节点读</a>
+      <a href="#s6">服务实验</a>
+      <a href="#s7">模型质量</a>
+      <a href="#s8">点评</a>
+      <a href="#s9">术语</a>
+    </div>
+  </div>
+  <div class="progress" id="readProgress" aria-hidden="true"></div>
+</nav>
+<header class="hero system">
+  <div class="wrap">
+    <div class="kicker"><a href="../../index.html">← 论文精读合集</a><span>MiniMax-M4　/　推理系统　·　35 页</span></div>
+    <h1>MFlashKV<small>给远程 SSD 留出一层时间</small></h1>
+    <div class="subtitle">把选块提前到前两层，让 GPU 在等待历史数据时继续计算。最后一页能否在注意力开始前到达？</div>
+    <div class="topics"><span class="pill">2-layer lookahead</span><span class="pill">Exact LRU</span><span class="pill">RDMA</span><span class="pill">NVMe</span></div>
+    <div class="meta">
+    <a class="paper" href="https://github.com/MiniMax-AI/MFlashKV/blob/main/docs/MFlashKV-MiniMax.pdf" lang="en" target="_blank" rel="noopener">MFlashKV: LLM Model and Storage Infrastructure Co-Design for High-Performance Sparse Attention Serving ↗</a>
+    <span>Weiqi Xu, Weiwei Chen, Xunhao Lai et al.　·　MiniMax　·　2026.12　·　<a href="https://github.com/MiniMax-AI/MFlashKV/blob/main/docs/MFlashKV-MiniMax.pdf">原文 PDF</a>　·　<a href="https://github.com/MiniMax-AI/MFlashKV">GitHub</a></span>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+<nav class="toc" aria-label="阅读目录">
+<h2>阅读目录</h2>
+<ol><li><a href="#s1">SSD 怎样跟上解码？</a></li>
+<li><a href="#s2">一次选 128 块，为什么还要保存全部历史？</a></li>
+<li><a href="#s3">跟着第 10 层走一遍选块和取数</a></li>
+<li><a href="#s4">把一千次选择变成少量缺页</a></li>
+<li><a href="#s5">提交后让出 GPU，临用前取回数据</a></li>
+<li><a href="#s6">何时接近全显存速度，何时靠容量赢？</a></li>
+<li><a href="#s7">提前做决定需要多少训练？</a></li>
+<li><a href="#s8">把这套设计搬到另一套集群之前</a></li>
+<li><a href="#s9">术语速查</a></li></ol>
+</nav>
+<section id="s1">
+<div class="sec-no">01 · 速览</div>
+<h2 class="sec">SSD 怎样跟上解码？</h2>
+<p class="lead">设想第 10 层需要一段很早以前的代码。如果到了这一层才知道页号，读盘时间就会直接加到生成延迟里。MFlashKV 改变模型做决定的时刻，让第 8 层算专家时就能确定第 10 层的最终块号，再用第 9 层的计算时间取回缺页。</p><div class="kv">
+<div class="item"><div class="k">每个不同的缺失块</div><div class="v">4 KiB<small>16 个 token 对齐一页</small></div></div>
+<div class="item"><div class="k">输出吞吐</div><div class="v">1.5–1.8×<small>DeepSWE 回放，相对 Janus</small></div></div>
+<div class="item"><div class="k">TPOT 中位数降幅</div><div class="v">48–52%<small>同一适配模型，相对 Janus</small></div></div>
+</div>
+<p>抓住两个对照就能读懂结果。<a href="#fig15">图 15 固定块号</a>，只改时间安排，能分离预取策略的作用。<a href="#table3">表 3 固定延迟要求</a>，允许不同并发量，能看出更大容量带来的吞吐空间。</p>
+<figure class="fig" id="fig1">
+<img src="figs/fig1.png" alt="图1。横轴同时改变了介质和可用容量。图中右上方是设计目标，具体工作负载下的差距见图 13。">
+<figcaption>
+<b>Figure 1:</b> <span lang="en">Comparison of different sparse attention serving designs in terms of per-token speed and KV storage capacity. MFlashKV co-designs the model and storage hierarchy to accommodate PB-scale KV histories on a disaggregated SSD pool while serving multi-turn agents at HBM-level speed.</span>
+<span class="zh">横轴同时改变了介质和可用容量。图中右上方是设计目标，具体工作负载下的差距见图 13。</span>
+<span class="pgref">报告 p.1</span>
+</figcaption>
+</figure>
+<p class="zoom-hint">点击图表放大，再点可查看原始尺寸。按 Esc 或点 × 关闭。</p>
+<div class="note"><b>读数约定</b>　数字取自这份技术报告。「整理」汇总原文信息，「推算」和「推导」标示本页计算。图表下方的页码对应原始 PDF，附录材料按主题穿插。</div>
+<p class="peer">配套的 <a href="../../attention-kv-cache/msa2/index.html#s4">MSA2 前瞻实验</a>解释索引器为何能提前做决定，<a href="../../attention-kv-cache/msa2/index.html#s5">压缩推导</a>解释它怎样缩短扫描。</p>
+</section>
+<section id="s2">
+<div class="sec-no">02 · 瓶颈</div>
+<h2 class="sec">一次选 128 块，为什么还要保存全部历史？</h2>
+<p>想象一个编码智能体刚打开一个文件，随后用几十轮工具调用定位错误。下一步可能重新需要第一轮读过的函数。稀疏注意力只约束每个查询<strong>读多少</strong>，没有保证某个旧块<strong>以后都用不到</strong>。如果删掉未选中的块，下一轮就失去了重新选它们的机会。</p>
+<p>DeepSWE 轨迹中，一个会话的 KV 中位数是 5.48 GB。论文按 Little 定律估算，两节点服务单元同时保留 1,700–4,000 个会话，共需 9.4–21.9 TB，达到该单元 4 TB 主存的 2.4–5.5 倍（p.6）。等待工具返回的会话仍占容量，却不贡献当前解码吞吐。HiSparse（Xie et al., 2026a）和 ECHO（Liu et al., 2026a）把历史放在主存，面对的正是这个上限。</p>
+<h3>预测一个地址，为什么还要再算一次？</h3>
+<p>Janus（He et al., 2026）保持模型不变。先让下一层的索引器读较早的状态，猜出块号并启动预取。到达目标层后，再用本层真实输入重算 Top-k。两次结果取差集，少读的块必须补齐。</p>
+<figure class="fig" id="fig2">
+<img src="figs/fig2.png" alt="图2。看图中 b4。提前读到但没用的块浪费带宽，漏掉的 b4 则让整层等待。即使猜对全部块，第二遍索引仍需执行。">
+<figcaption>
+<b>Figure 2:</b> <span lang="en">SSD offloading for sparse attention with a fixed model, as in Janus (He et al., 2026) (steady state, prediction distance \(d\) = 1). Every layer \(\ell\) applies layer \(\ell\) + 1’s indexer to its hidden state to predict that layer’s read set, and the predicted KV blocks are prefetched while computation proceeds. Each layer then recomputes its own exact Top-\(k\) and must fix up the blocks the prediction missed before attention.</span>
+<span class="zh">看图中 b4。提前读到但没用的块浪费带宽，漏掉的 b4 则让整层等待。即使猜对全部块，第二遍索引仍需执行。</span>
+<span class="pgref">报告 p.5</span>
+</figcaption>
+</figure>
+<h3>三个量决定预取是否来得及</h3>
+<p><strong>第一，等最慢的一页要多久？</strong> 许多独立小读可以并行，但每个请求仍有提交开销。在 8 块本地 SSD 上，fio 开启中断合并后，每盘 4 个任务就达到约 20.6 MIOPS。继续增加任务，CPU 开销从 27.8 核增至 42.4 核，吞吐却已饱和。</p>
+<figure class="fig" id="fig3">
+<img src="figs/fig3.png" alt="图3。右图同时看折线和柱子。GPU 直接发起随机读，每盘一个任务就达到 28.2 MIOPS。左图的顺序读按每 128 KiB 折算成 32 个块。">
+<figcaption>
+<b>Figure 3:</b> <span lang="en">Local reads at queue depth 128 per job. (a) 1–8 SSDs at four jobs per SSD. (b) 1–8 jobs per SSD on eight SSDs. Lines show 4 KiB-equivalent MIOPS, counting each 128 KiB read as 32 blocks. Bars in (b) show equivalent fio worker cores for 4 KiB random reads with interrupt coalescing.</span>
+<span class="zh">右图同时看折线和柱子。GPU 直接发起随机读，每盘一个任务就达到 28.2 MIOPS。左图的顺序读按每 128 KiB 折算成 32 个块。</span>
+<span class="pgref">报告 p.7</span>
+</figcaption>
+</figure>
+<p>跨节点又增加了往返时间。表 1 测量整批读完的时间，尤其要分清串行、批量和摊销这三个口径。</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table1">
+<img src="figs/table1.png" alt="表1。本地单读 P50 为 32.3 μs，远程升到 65.6 μs。串行读 16 块用 802.1 μs，远程成批读 64 块只用 137.0 μs。">
+<figcaption>
+<b>Table 1:</b> <span lang="en">Latency of 4 KiB reads, in μs. Each remote fetch uses one SSD. Multi-block entries measure the time to complete the entire batch.</span>
+<span class="zh">本地单读 P50 为 32.3 μs，远程升到 65.6 μs。串行读 16 块用 802.1 μs，远程成批读 64 块只用 137.0 μs。</span>
+<span class="pgref">报告 p.7</span>
+</figcaption>
+</figure>
+</div>
+<p>【推算】137.0 ÷ 64 ≈ 2.14 μs 是每块分摊到的成本。注意力仍要留出 137.0 μs 才能用齐这一批。相比论文举出的 812 μs 单层耗时，串行方案几乎用完一层时间。</p>
+<p><strong>第二，什么时候才知道读哪些页？</strong> 每步主注意力只看有限块，索引器却得扫描整个历史。固定批量 64，历史从 64K 增到 1M，索引器占单层解码时间的比重从 14% 增到 56%。分母只包括索引、稀疏注意力与 MoE。</p>
+<figure class="fig" id="fig4">
+<img src="figs/fig4.png" alt="图4。右图固定主 KV 热缓存为 16K token。还没池化的 FP4 索引占比从 53% 增至 95%，1M 时每请求光索引就占 4.78 GiB。">
+<figcaption>
+<b>Figure 4:</b> <span lang="en">Indexer compute and memory bottlenecks on MiniMax-M4. (a) Indexer share of per-layer decode time (indexer divided by indexer, sparse attention, and MoE; SSD I/O excluded) across batch sizes and history lengths. (b) Per-request HBM KV footprint across history lengths when offloading main KV with a 16K-token HBM cache and keeping FP4 index keys resident.</span>
+<span class="zh">右图固定主 KV 热缓存为 16K token。还没池化的 FP4 索引占比从 53% 增至 95%，1M 时每请求光索引就占 4.78 GiB。</span>
+<span class="pgref">报告 p.8</span>
+</figcaption>
+</figure>
+<p><strong>第三，能提前多远？</strong> 1-A 取前一层注意力前的状态，2-M 取前两层 MoE 前的状态，2-A 再往前取到那一层注意力前。图 5 左侧把各层等权，右侧让模型直接用提前选出的块，均未做训练适配。</p>
+<figure class="fig" id="fig5">
+<img src="figs/fig5.png" alt="图5。三种取法的漏选率中位数依次为 12.4%、16.0%、18.0%。2-M 不补读时，RULER-32K 多键检索从 81.8% 掉到 70.2%。">
+<figcaption>
+<b>Figure 5:</b> <span lang="en">Training-free lookahead. (a) CDF of selection omission rates across layers 2–67, with equal weight per layer; the omission rate is one minus the Top-\(k\) overlap with the target layer’s own selection. (b) RULER-32K MK accuracy when attention consumes the early selection without correction or retraining. None: layer-local baseline; 1-A: pre-attention state of layer \(\ell\) − 1; 2-M and 2-A: pre-MoE and pre-attention states of layer \(\ell\) − 2.</span>
+<span class="zh">三种取法的漏选率中位数依次为 12.4%、16.0%、18.0%。2-M 不补读时，RULER-32K 多键检索从 81.8% 掉到 70.2%。</span>
+<span class="pgref">报告 p.9</span>
+</figcaption>
+</figure>
+<div class="takeaway">一次预取要同时满足三件事。模型得足够早地确定地址，索引扫描要足够短，最晚返回的页也得赶上注意力。图 5 还说明，想去掉重算这一步，就要让模型学会用早期状态做决定。</div>
+</section>
+<section id="s3">
+<div class="sec-no">03 · 两层前瞻</div>
+<h2 class="sec">跟着第 10 层走一遍选块和取数</h2>
+<p>MFlashKV 把当前活跃请求的完整压缩索引留在 GPU 显存（HBM），把全部历史 KV 分散存放在 SSD 池。主存退出了历史缓存层。先沿图 6 走一遍，注意区分索引器给出的<strong>逻辑块号</strong>、规划器分配的<strong>显存槽位</strong>和 SSD 的<strong>物理读请求</strong>。</p>
+<figure class="fig" id="fig6">
+<img src="figs/fig6.png" alt="图6。①② 确定本层唯一的一套块号。③ 去重、判命中、分配槽位。④–⑦ 只搬缺页。⑧ 等全部需要的页就绪才运行注意力。">
+<figcaption>
+<b>Figure 6:</b> <span lang="en">MFlashKV architecture and per-layer KV read path.</span>
+<span class="zh">①② 确定本层唯一的一套块号。③ 去重、判命中、分配槽位。④–⑦ 只搬缺页。⑧ 等全部需要的页就绪才运行注意力。</span>
+<span class="pgref">报告 p.10</span>
+</figcaption>
+</figure>
+<h3>第 8 层提供输入，第 10 层负责选择</h3>
+<p>【整理】层号从 0 开始。第 8 层注意力刚结束，取它进入混合专家（<abbr title="Mixture of Experts">MoE</abbr>）之前的残差。第 10 层用<strong>自己的</strong> RMSNorm、索引投影与位置编码生成索引查询和键。历史索引键也沿这一路径生成，查询和键处在同一表示空间。第 10 层的主查询与新 KV 则等它自己的输入就绪再算。</p>
+<div class="math">$$\mathcal I_{10}=\operatorname{TopKBlocks}\!\left(f^Q_{10}(\operatorname{sg}(x^{\rm pre}_8)),\;\bar K^{\rm idx}_{10}\right)$$</div>
+<figure class="fig" id="fig7">
+<img src="figs/fig7.png" alt="图7。式（3）的 sg 截断反向梯度。图中虚线 KL 只提供训练监督。推理时第 10 层直接使用这些块号，无需借用第 8 层的选块结果。">
+<figcaption>
+<b>Figure 7:</b> <span lang="en">2-layer lookahead. Layer \(\ell\)’s indexer re-normalizes layer \(\ell\) − 2’s detached pre-MoE residual. Attention directly uses the resulting Top-\(k\) set. Selected historical blocks are cached or prefetched. Layer \(\ell\) produces local KV, including new tokens’ KV, in HBM. The KL edge is training-only.</span>
+<span class="zh">式（3）的 sg 截断反向梯度。图中虚线 KL 只提供训练监督。推理时第 10 层直接使用这些块号，无需借用第 8 层的选块结果。</span>
+<span class="pgref">报告 p.12</span>
+</figcaption>
+</figure>
+<p>“最终选择”指适配后的新模型只做这一次选择。它保证预取与消费的集合一致。它和旧模型用本层状态算出的集合可以不同，任务质量要另做对照实验。</p>
+<h3>两层的距离，约一层半的时间</h3>
+<p>第 8 层的注意力已经结束，可用时间只剩本层的 MoE 和完整的第 9 层。用论文式（1）与式（2）记这段余量，选择时间包括缓存规划，取数时间要一直算到数据进入 HBM。</p>
+<div class="math">$$A_\ell=T^{\rm MoE}_{\ell-2}+T^{\rm layer}_{\ell-1},\qquad T^{\rm sel}_\ell+T^{\rm fetch}_\ell\le A_\ell$$</div>
+<figure class="fig" id="fig8">
+<img src="figs/fig8.png" alt="图8。斜线是专家并行的 all-to-all。把索引器安排在这段计算资源较空的时间里，下一整层就能留给远程读。">
+<figcaption>
+<b>Figure 8:</b> <span lang="en">Offloaded-layer schedule. Layer \(\ell\)’s indexer overlaps layer \(\ell\) − 2’s MoE block. KV reads overlap layer \(\ell\) − 1 and finish before layer \(\ell\)’s attention. Hatched boxes mark all-to-all communication when experts are parallelized across GPUs, and faded boxes mark neighboring layers.</span>
+<span class="zh">斜线是专家并行的 all-to-all。把索引器安排在这段计算资源较空的时间里，下一整层就能留给远程读。</span>
+<span class="pgref">报告 p.13</span>
+</figcaption>
+</figure>
+<p>把两段分别限制为 \(T^{\rm sel}_\ell\le T^{\rm MoE}_{\ell-2}\) 和 \(T^{\rm fetch}_\ell\le T^{\rm layer}_{\ell-1}\) 就够了。一段稍微超时，另一段还有余量时也可能赶上。若总时间超过窗口，注意力等待。系统不会为满足时限丢块。</p>
+<div class="note">前几层是例外。0、1 层没有提前两层的输入，索引用本层状态，KV 常驻 HBM。2–67 层共 66 层走卸载路径。2–5 层的来源是前四个稠密层，缺少专家通信空隙，2–4 层的取数窗口也更短。小批量时这些层更容易等数据（p.13）。</div>
+<h3>同一个块在两条分支中有多大？</h3>
+<p>索引分支每层学习一个 128 维探针。它对连续四个键打分，在这四个位置内做 softmax，加权合成一个键。每 16 个 token 得到 4 个代表键。当前查询的 16 个索引头各与这 4 个键做点积，取最大得分来排块。扫历史时只需乘加和取最大值，池化的指数计算发生在建索引时。</p>
+<div class="math">$$\bar k_i=\sum_{j=0}^{3}w_{ij} k_{4i+j},\qquad w_{ij}=\operatorname{softmax}_{j}\!\left(\frac{\hat q_\ell^\top k_{4i+j}}{\sqrt{128}}\right)$$</div>
+<figure class="fig" id="fig9">
+<img src="figs/fig9.png" alt="图9。上半部是一直留在显存的 288 B 索引，下半部才是缺失时要取回的 4 KiB 主 KV。两者都对应同样的 16 个 token。">
+<figcaption>
+<b>Figure 9:</b> <span lang="en">One 16-token block on the read path. The pooled index selects blocks from HBM; a selected block missing from HBM costs one 4 KiB read.</span>
+<span class="zh">上半部是一直留在显存的 288 B 索引，下半部才是缺失时要取回的 4 KiB 主 KV。两者都对应同样的 16 个 token。</span>
+<span class="pgref">报告 p.15</span>
+</figcaption>
+</figure>
+<p><b>索引。</b>每个 FP4 代表键有 64 B 数据和 8 B 缩放因子，4 × 72 = 288 B，摊到每 token 每层 18 B。相对未池化 FP4 节省 4 倍，相对原始 FP16 的 4,096 B 节省约 14.2 倍。刚生成的 token 先留在尾块，凑齐 4 个才追加代表键。</p>
+<p><b>主 KV。</b>128 个主查询头共用一份 256 维 FP8 向量。K 读全向量，前 64 维带旋转位置编码。V 直接用后 192 维，无须另存。16 × 256 B = 4,096 B，刚好一个 SSD 页和一个缓存槽。</p>
+<div class="takeaway">【推算】单个查询在一层选 128 块，覆盖至多 2,048 个 token，对应 512 KiB 主 KV。若 66 个卸载层每层都读满这批页，合计 33 MiB。这只是按单查询预算换算的上限，实际还要扣掉常驻块与缓存命中。一次投机解码步包含多个查询，下节再算它们的并集。</div>
+</section>
+<section id="s4">
+<div class="sec-no">04 · 缓存规划</div>
+<h2 class="sec">把一千次选择变成少量缺页</h2>
+<p>第 6 节回放 1,533 条解码轨迹。每个请求每步有 8 个投机查询，每个查询在一层选 128 块，共产生 1,024 个块号。按块去重后，平均只剩 294–311 个不同块，下一步又会重选其中约三分之二。这给了显存缓存发挥作用的机会。</p>
+<p>【推算】只算这次去重，294–311 页对应约 1.15–1.21 MiB。还要从并集中剔除常驻块和命中块。观察缓存策略时得问两个问题，平均少读多少，以及最忙的一层能不能在一个窗口里读完。</p>
+<figure class="fig" id="fig10">
+<img src="figs/fig10.png" alt="图10。同样的 32K 配额，独立分区与全局池的平均命中率为 91.9% 和 93.8%。看低谷，L64 从 85.2% 升至 92.9%，全局池最差的层转到了 L5–L8。">
+<figcaption>
+<b>Figure 10:</b> <span lang="en">Per-layer hit rate under four exact-LRU pooling scopes and an infinite cache at \(Q\) = 32K tokens per request per layer (64 concurrent mixed-length requests past decode step 40, mean of three request orders; legend shows mean hit rates). At \(Q\) ≥ 48K, the global pool matches the infinite cache.</span>
+<span class="zh">同样的 32K 配额，独立分区与全局池的平均命中率为 91.9% 和 93.8%。看低谷，L64 从 85.2% 升至 92.9%，全局池最差的层转到了 L5–L8。</span>
+<span class="pgref">报告 p.16</span>
+</figcaption>
+</figure>
+<p>只跨请求共享，短请求的空位能借给长请求，但所有请求可能同时在同一层变热。只跨层共享，冷层能帮热层，却借不到其他请求的空位。把两个方向都打开，64 个请求中每步最忙的一层平均读 3.1K 块，比独立分区少 30%。即便永不淘汰，L5–L8 的最低命中率仍只有 91.5%，首次访问要靠预热解决。</p>
+<h3>提前分配的槽位会不会被下一层挤掉？</h3>
+<p>每张 GPU 维护一个精确 <abbr title="Least Recently Used">LRU</abbr> 池，所有卸载层和请求共享。Resolve 合并投机查询与共享前缀中的重复地址。Access 把命中块推到热端，从冷端预留缺页槽。Emit 输出注意力要用的块表，每个不同的缺页只发一次读。每 256 个槽位用一个描述符管理，分批整理，避免在数百万个槽间逐个追指针。</p>
+<p>块表轮转三份，一份在执行，至多两份提前规划。规划顺序与消费顺序相同，池子还为两层最坏工作集留足容量，因此淘汰从冷端走不到刚进入热端的待用块。固定的 sink、局部块、待写回块和借给预热的槽位另行移出 LRU。释放历史时只递增代际计数，旧块立即失效，随后自然被回收（p.17）。</p>
+<h3>用提示词末尾的查询预测热度</h3>
+<p>预填充与解码分开部署。预填充端同时服务的请求少，能把当前请求匹配的历史调入 HBM。它在本轮新算的提示词里最多回看最后 512 个 token，按这些查询最后一次选中各块的时间排序，截到配额，再把数据直接传给解码端。选择依据是“最近被访问”，因此可以预热很早以前写入的内容。</p>
+<figure class="fig" id="fig11">
+<img src="figs/fig11.png" alt="图11。横轴是预热字节。取最后 64 个查询的并集，用 259 MiB 达到 74% 首步命中率。直接拷最近 544 MiB 的连续 KV 只有 49%。">
+<figcaption>
+<b>Figure 11:</b> <span lang="en">Cache warm-up at \(Q\) = 32K, each request replayed alone with isolated partitions; preloads are capped at 2,048 blocks (8 MiB) per layer (544 MiB per request across 68 layers). (a) Hit rate over the first 20 decode steps (requests with ≥60 steps). (b) Step-1 hit rate versus preload volume across all requests; Top-\(k\) union points vary the trailing prefill tokens \(x\) from 1 to 1,024.</span>
+<span class="zh">横轴是预热字节。取最后 64 个查询的并集，用 259 MiB 达到 74% 首步命中率。直接拷最近 544 MiB 的连续 KV 只有 49%。</span>
+<span class="pgref">报告 p.18</span>
+</figcaption>
+</figure>
+<div class="note">512 个查询的并集让前两步命中率达到 84% 和 90%，整轮按请求平均从 81.6% 升至 90.5%，解码期间的 SSD 读量下降 25%。代价是每请求约 512 MiB 的 GPU 间传输。图 11 用单请求、独立分区回放，不能把它的稳态命中率和图 10 的多请求全局池直接相减。</div>
+</section>
+<section id="s5">
+<div class="sec-no">05 · 跨节点读</div>
+<h2 class="sec">提交后让出 GPU，临用前取回数据</h2>
+<p>要让远端 SSD 与下一层重叠，GPU 发出命令后就得回来算模型。BaM（Qureshi et al., 2023）一类同步路径会让线程等完成，CPU 代理又会插入逐层同步。论文把工作分到两个短内核，GPU 通过单边 <abbr title="Remote Direct Memory Access">RDMA</abbr> 操作远端 NVMe 队列，本地盘也走网卡回环。</p>
+<figure class="fig" id="fig12">
+<img src="figs/fig12.png" alt="图12。顺着时间向下读。issue 先写命令，再通知控制器。SSD 独立工作时没有 GPU 轮询内核常驻。finish 取回完成项和数据，核验后才放行注意力。">
+<figcaption>
+<b>Figure 12:</b> <span lang="en">Asynchronous I/O between a serving GPU and a remote SSD. Submit, the issue kernel, writes the commands and the SQ-tail doorbell over RDMA (❶–❷); the SSD then executes the reads on its own (❸–❺). Complete, the finish kernel, fetches completions and pages in one RDMA chain and acknowledges them (❻–❼) before attention uses the KV in HBM (❽).</span>
+<span class="zh">顺着时间向下读。issue 先写命令，再通知控制器。SSD 独立工作时没有 GPU 轮询内核常驻。finish 取回完成项和数据，核验后才放行注意力。</span>
+<span class="pgref">报告 p.20</span>
+</figcaption>
+</figure>
+<p><b>提交。</b>规划器已给出逻辑块地址和目的槽位。GPU 按目标盘分组，构造每条 64 B 的命令。写提交队列、回读 8 B 确认顺序、带栅栏写门铃，三步组成同一条有序请求链。远端控制器此时才开始读取队列。</p>
+<p><b>完成。</b>在接近使用时，另一条链读取完成队列及暂存页。检查命令 ID、阶段位、状态与页面可见性，再更新完成队列头。有盘尚未完成就继续等。命令和槽位全在设备端，缺页数变化也能重放同一张执行图。</p>
+<div class="note">“没有主存 KV 层”仍允许有限的暂存区。深度 256 的一对队列需要 1 MiB 页槽与 20 KiB 队列空间，可在锁页主存或存储节点显存中暂存数据。CPU 仍负责初始化、注册与恢复。满 16 个 token 后，写回走独立的低优先级队列，带 FUA 标志，尾部未满块保留在显存。</div>
+<h3>拆开两次调用能省多少时间？</h3>
+<p>看独立微基准时，先分清从提交开始计的整批时间和从调用 finish 才开始计的耗时。图 16 的前两幅使用小型预读工作集，重点测传输与队列控制。</p>
+<figure class="fig" id="fig16">
+<img src="figs/fig16.png" alt="图16。8 盘 150 次读，立即调用 finish 耗时 91.52 μs，延后 500 μs 再调用耗时 43.01 μs。图中 83% 和 39% 都除以无间隔的整批 110.11 μs。">
+<figcaption>
+<b>Figure 16:</b> <span lang="en">Cross-node transport for KV prefetching. (a) Whole-batch latency relative to one 4 KiB read from a remote SSD. We vary the batch size on one SSD or fix 64 reads per SSD and vary the number of SSDs. (b) Median call durations for 150 reads across eight remote SSDs, normalized to the median whole-batch latency with no delay (dashed line, 110.11 μs). Submission takes 15%, and finish takes 83% when called immediately or 39% when called 500 μs later. (c) The line shows time saved per decode step by deferring completion. The bars express this saving as a percentage of measured decode-step time with SSD-backed KV.</span>
+<span class="zh">8 盘 150 次读，立即调用 finish 耗时 91.52 μs，延后 500 μs 再调用耗时 43.01 μs。图中 83% 和 39% 都除以无间隔的整批 110.11 μs。</span>
+<span class="pgref">报告 p.28</span>
+</figcaption>
+</figure>
+<p>把空隙用来算第 31 层，实测该层前向缩短 16.0–75.2 μs。假定 66 个卸载层均节省同样时间，作者外推每步节省 1.1–5.0 ms，即图 16c 的 2.7–4.4%。另一个独立实验将提交改成有序链，提交耗时从 55.26 降至 16.22 μs，整批耗时从 151.39 降至 110.11 μs。</p>
+<figure class="fig" id="fig17">
+<img src="figs/fig17.png" alt="图17。左图是单节点独立带宽实验，1 盘到 8 盘为 7.92×。右图让 GPU 和盘成对增长，每 1 ms 尝试发出一批 512 页，测量准入后的延迟。">
+<figcaption>
+<b>Figure 17:</b> <span lang="en">Storage scaling. (a) Aggregate bandwidth (line, left axis) and linear efficiency (bars, right axis; 98–100%). (b) P50/P90/P99 batch service latency as GPU/SSD counts grow together.</span>
+<span class="zh">左图是单节点独立带宽实验，1 盘到 8 盘为 7.92×。右图让 GPU 和盘成对增长，每 1 ms 尝试发出一批 512 页，测量准入后的延迟。</span>
+<span class="pgref">报告 p.29</span>
+</figcaption>
+</figure>
+<div class="takeaway">从 1 对增至 32 对，P50 和 P99 分别增加 6.6% 和 4.4%。负载发生器一旦错过预定时间，就跳过这一批。因此，这组结果说明已接纳批次的服务时间较稳定，饱和时的排队和端到端尾延迟还得另测。</div>
+</section>
+<section id="s6">
+<div class="sec-no">06 · 服务实验</div>
+<h2 class="sec">何时接近全显存速度，何时靠容量赢？</h2>
+<p>三套预填充实例配一套解码实例，后者有 16 个数据并行注意力 rank，MoE 用专家并行。4 个节点共有 32 块 SSD。各方案把 90% 的 GPU 显存用于权重与 KV。平均提示词 114.4K token，其中约 113.8K 是已有历史，一次新输入只有约 0.65K。</p>
+<p>作者把 429 个 DeepSWE 会话（51,225 个请求）各复制十份，按记录中的思考时间闭环回放，输出 token 也按记录发出。五层草稿模型每步提议 7 个 token，各系统统一模拟接受过程，每个草稿 token 以 0.8 的概率接受，遇拒即停，平均每步 4.16 个 token。这样能控制工作量，无法据此判断自由生成时任务是否完成。</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table2">
+<img src="figs/table2.png" alt="表2。表下注脚很关键。HiSparse 一行实际跑的是保留前瞻与缓存规划的 MFlashKV (DRAM)。Janus 也在同一个适配模型上，使用两遍索引和纠错读。">
+<figcaption>
+<b>Table 2:</b> <span lang="en">Baselines and comparison goals.</span>
+<span class="zh">表下注脚很关键。HiSparse 一行实际跑的是保留前瞻与缓存规划的 MFlashKV (DRAM)。Janus 也在同一个适配模型上，使用两遍索引和纠错读。</span>
+<span class="pgref">报告 p.22</span>
+</figcaption>
+</figure>
+</div>
+<h3>对照一，同样的会话数</h3>
+<p>先逐行看图 13。批量是各 rank 上活跃解码请求的平均数，<abbr title="Time Per Output Token">TPOT</abbr> 百分位数则按请求统计。闭环系统越慢，请求占住批次的时间越长，因此更大的批量可能意味着更慢的服务。</p>
+<figure class="fig" id="fig13">
+<img src="figs/fig13.png" alt="图13。768 会话时两种存储都装得下，SSD 与全显存的吞吐分别为 38.5K 和 38.8K token/s，TPOT 中位数都是 14.2 ms。1,920 会话时对照只剩同样使用 SSD 的 Janus。">
+<figcaption>
+<b>Figure 13:</b> <span lang="en">End-to-end metrics at 768, 1,152, 1,536, and 1,920 concurrent sessions. The bottom row groups the SSD and Janus bars by session count. Mean BS counts active decoding requests per rank. TPOT percentiles are computed across requests. Each metric uses the same scale across rows. N/A denotes unavailable read-stall measurements for HBM and HiCache.</span>
+<span class="zh">768 会话时两种存储都装得下，SSD 与全显存的吞吐分别为 38.5K 和 38.8K token/s，TPOT 中位数都是 14.2 ms。1,920 会话时对照只剩同样使用 SSD 的 Janus。</span>
+<span class="pgref">报告 p.22</span>
+</figcaption>
+</figure>
+<div class="trial"><h3>切换并发会话数，对照同一负载下的两套 SSD 方案</h3><p class="muted">按图 13 整理。每项均按 MFlashKV / Janus 排列。吞吐为千输出 token/s，TPOT 为毫秒。</p><div class="choices" role="group" aria-label="切换并发会话数，对照同一负载下的两套 SSD 方案"><button type="button">768</button><button type="button">1,152</button><button type="button">1,536</button><button type="button">1,920</button></div><div aria-live="polite"><div class="result"><div class="line"><strong>768 会话</strong>
+<span>吞吐 <b>38.5</b> / 22.6</span><span>TPOT P50 <b>14.2</b> / 27.8</span>
+<span>TPOT P99 <b>20.6</b> / 39.3</span><span>读等待 <b>1.7%</b> / 23.4%</span></div>
+<div>推算 · 吞吐为 38.5 ÷ 22.6 ≈ <b>1.70×</b>，TPOT 中位数降低 <b>48.9%</b>。</div></div><div class="result"><div class="line"><strong>1,152 会话</strong>
+<span>吞吐 <b>47.6</b> / 27.0</span><span>TPOT P50 <b>17.1</b> / 35.5</span>
+<span>TPOT P99 <b>24.7</b> / 50.7</span><span>读等待 <b>0.8%</b> / 22.7%</span></div>
+<div>推算 · 吞吐为 47.6 ÷ 27.0 ≈ <b>1.76×</b>，TPOT 中位数降低 <b>51.8%</b>。</div></div><div class="result"><div class="line"><strong>1,536 会话</strong>
+<span>吞吐 <b>51.6</b> / 31.8</span><span>TPOT P50 <b>21.2</b> / 41.1</span>
+<span>TPOT P99 <b>30.4</b> / 60.3</span><span>读等待 <b>0.3%</b> / 20.5%</span></div>
+<div>推算 · 吞吐为 51.6 ÷ 31.8 ≈ <b>1.62×</b>，TPOT 中位数降低 <b>48.4%</b>。</div></div><div class="result"><div class="line"><strong>1,920 会话</strong>
+<span>吞吐 <b>53.8</b> / 35.7</span><span>TPOT P50 <b>23.1</b> / 45.9</span>
+<span>TPOT P99 <b>32.8</b> / 64.9</span><span>读等待 <b>0.2%</b> / 20.6%</span></div>
+<div>推算 · 吞吐为 53.8 ÷ 35.7 ≈ <b>1.51×</b>，TPOT 中位数降低 <b>49.7%</b>。</div></div></div></div>
+<p>到 1,152 会话，每 rank 约需保留 7.7M token，超出 5.45M 的显存池。全显存方案反复重算被逐出的前缀，吞吐跌到 2.1K（p.23 正文）。HiCache 从主存恢复历史，600 秒内搬了 29.9 TB，吞吐 38.6K。MFlashKV 每节点无需绑定独立主存副本，能把会话交给不同 rank，达到 47.6K。</p>
+<h3>对照二，限定延迟再找最高实测吞吐</h3>
+<div class="tbl-wrap">
+<figure class="fig" id="table3">
+<img src="figs/table3.png" alt="表3。TPOT 中位数上限若是 20 ms，最高合格点为 47.6K。放宽到 25 ms 后，最高合格点移到 53.8K。Janus 在所测负载中没有合格点。">
+<figcaption>
+<b>Table 3:</b> <span lang="en">Highest measured output throughput (K tokens/s) under a median-TPOT target, and what bounds it. MFlashKV is bounded only by the largest load we ran.</span>
+<span class="zh">TPOT 中位数上限若是 20 ms，最高合格点为 47.6K。放宽到 25 ms 后，最高合格点移到 53.8K。Janus 在所测负载中没有合格点。</span>
+<span class="pgref">报告 p.23</span>
+</figcaption>
+</figure>
+</div>
+<p>【推算】25 ms 下，53.8 ÷ 42.9 ≈ 1.25 是相对 DRAM 变体的比值，53.8 ÷ 38.8 ≈ 1.39 是相对全显存的比值。允许各系统选择自己的最佳合格并发数，得到的是容量和速度共同作用的结果。1,920 会话时 P50 为 23.1 ms，P99 已到 32.8 ms，若服务要求约束 P99，就要重新筛选。</p>
+<h3>对照三，固定批量和选块结果</h3>
+<p>固定每个 rank 的请求数，去掉不同介质可以容纳多少请求的影响。再固定选中的逻辑块，只替换选块和取数时机，就能拆出提前两层究竟省了什么。</p>
+<figure class="fig" id="fig14">
+<img src="figs/fig14.png" alt="图14。等批量下，SSD 达到全显存吞吐的 95.1–97.5%。第 32 层在各档批量下都提前 0.12–0.28 ms 备齐。右下图缩小配额后出现明显拐点。">
+<figcaption>
+<b>Figure 14:</b> <span lang="en">Fixed-batch decoding. (a) Throughput of MFlashKV, MFlashKV (DRAM), and all-HBM. (b) SSD read volume (left) and deduplicated miss rate (right). (c) KV-fetch time and available compute window at layer 32. (d) Step-time overhead relative to global LRU at \(Q\) = 64K (77.8 ms; bars) and SSD read volume including the cold start (lines).</span>
+<span class="zh">等批量下，SSD 达到全显存吞吐的 95.1–97.5%。第 32 层在各档批量下都提前 0.12–0.28 ms 备齐。右下图缩小配额后出现明显拐点。</span>
+<span class="pgref">报告 p.24</span>
+</figcaption>
+</figure>
+<p>配额从每请求每层 64K 降到 12K，读量涨 6 倍，步时最多增加 1.7%。到 8K 增加 7–8%，到 4K 则变成 3.8–5.6 倍。【推算】4K ÷ 16 只有 256 个块，已经低于平均 294–311 块的去重工作集。窗口能吸收额外的读，但装不下常用集合后，同一批数据就会被反复逐出再读。</p>
+<figure class="fig" id="fig15">
+<img src="figs/fig15.png" alt="图15。64K 时，从无前瞻到只重叠索引再到完整前瞻，步时依次为 100.7、95.1、77.5 ms。完整方案实际暴露的 KV 读取时间只有 0.59 ms。">
+<figcaption>
+<b>Figure 15:</b> <span lang="en">Decode-step time breakdown at 64K- and 8K-token cache quotas. In (a,b), bar ends give the median step time over all decode ranks, and gray segments show the share spent on model computation and communication. (c) Exposed KV read time per step.</span>
+<span class="zh">64K 时，从无前瞻到只重叠索引再到完整前瞻，步时依次为 100.7、95.1、77.5 ms。完整方案实际暴露的 KV 读取时间只有 0.59 ms。</span>
+<span class="pgref">报告 p.25</span>
+</figcaption>
+</figure>
+<div class="takeaway">这组消融固定每 rank 64 个请求、每步接受 4 个 token，运行 512 步。Janus 提前一层或两层都约 106 ms（64K）。重算和纠错仍在关键路径上，预测读又与模型争资源。回到第 10 层的例子，整个第 9 层都能用于取回实际缺页，这才是完整前瞻相对半层方案的主要收益。</div>
+</section>
+<section id="s7">
+<div class="sec-no">07 · 模型质量</div>
+<h2 class="sec">提前做决定需要多少训练？</h2>
+<p>服务回放把输出固定了。要判断模型能力是否保留，就得单看第 8.4 节。这里有三个阶段，分别回答能否直接替换、接着训练能否恢复，以及监督微调后用起来怎样。</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table4">
+<img src="figs/table4.png" alt="表4。在同一早期 32K 检查点，单开 2-M 或 Softmax Pool 后，多键检索分别为 70.2% 和 53.2%。两项同时打开只剩 32.8%，基线为 81.8%。">
+<figcaption>
+<b>Table 4:</b> <span lang="en">Training-free impact of lookahead and 4× index compression on the same unadapted early 32K pre-training checkpoint (matching Observations 2 and 3), evaluated on RULER-32K EM (%), agent-trajectory PPL, and SWE-bench Verified (%). Lookahead tap points (1-A, 2-M, and 2-A) follow Figure 5; Softmax Pool uses offline query-mean probes \(\hat q_{\ell}\); and 2-M + Softmax Pool is MFlashKV’s selection design.</span>
+<span class="zh">在同一早期 32K 检查点，单开 2-M 或 Softmax Pool 后，多键检索分别为 70.2% 和 53.2%。两项同时打开只剩 32.8%，基线为 81.8%。</span>
+<span class="pgref">报告 p.26</span>
+</figcaption>
+</figure>
+</div>
+<p>两项同时打开，智能体轨迹困惑度仅从 1.19568 变成 1.19638，SWE-bench Verified 从 24.75% 变成 24.54%。【整理】粗粒度的语言建模与编码成绩很难暴露这里的检索损失。因此，若要验证迁移，先看模型能不能从许多相似键里找回指定的那个。</p>
+<h3>先适应早期残差，再学习四键合一</h3>
+<p>作者保留优化器状态和学习率计划，先接入 2-M，再打开压缩。对主干残差和共用归一化参数阻断索引损失的梯度。主分支在选中 token 上的注意力概率按组平均并停止梯度，用作教师。第二次切换时，探针从校准集的索引查询均值初始化。教师先求 token 概率，再将每四个概率相加，学生则对池化后的键建模，两者用 KL 散度对齐。当前查询所在的局部块从两边目标中排除，避免窗口读到未来。</p>
+<div class="tbl-wrap">
+<figure class="fig" id="table5">
+<img src="figs/table5.png" alt="表5。此处换成后期长上下文检查点。2-M 的 RULER-128K MK 为 98.0 → 97.6 → 99.8。压缩时 RULER-512K 平均为 78.5 → 70.2 → 78.2。">
+<figcaption>
+<b>Table 5:</b> <span lang="en">Long-context benchmark recovery (%) during staged mid-training switching on later long-context checkpoints, first enabling 2-layer pre-MoE lookahead (2-M) and subsequently enabling 4× Softmax Pool. RULER-256K and RULER-512K report subtask averages. Initial denotes the first evaluation after switching; Recovered denotes the post-adaptation score.</span>
+<span class="zh">此处换成后期长上下文检查点。2-M 的 RULER-128K MK 为 98.0 → 97.6 → 99.8。压缩时 RULER-512K 平均为 78.5 → 70.2 → 78.2。</span>
+<span class="pgref">报告 p.26</span>
+</figcaption>
+</figure>
+</div>
+<div class="note">这里对照的两个数取自不同训练阶段和上下文长度。不能把 32.8% 和 99.8% 连成一条恢复曲线。论文给出的压缩后恢复量级是约 420B 个续训 token 以内（p.27），单项测量仍有差异。</div>
+<div class="tbl-wrap">
+<figure class="fig" id="table6">
+<img src="figs/table6.png" alt="表6。使用相同的监督微调配方，DeepSWE 从 40.22% 到 43.48%，AIME 从 87.39% 到 88.52%，MMMU-Pro 从 73.86% 到 73.37%。">
+<figcaption>
+<b>Table 6:</b> <span lang="en">Post-SFT accuracy (%) across reasoning, multimodal, and long-horizon coding benchmarks. Lookahead: 2-layer pre-MoE lookahead (2-M); MFlashKV: Lookahead plus 4× Softmax Pool.</span>
+<span class="zh">使用相同的监督微调配方，DeepSWE 从 40.22% 到 43.48%，AIME 从 87.39% 到 88.52%，MMMU-Pro 从 73.86% 到 73.37%。</span>
+<span class="pgref">报告 p.27</span>
+</figcaption>
+</figure>
+</div>
+<div class="takeaway">最有说服力的证据是适配后在数十万 token 的编码轨迹上仍有竞争力。DeepSWE 的中位上下文为 294K，P95 为 440K。3.26 个百分点的差异比较的是模型变体，不能归因于 SSD。想看仍会失败的单键检索，可接着读 <a href="../../attention-kv-cache/msa2/index.html#s6">MSA2 的窗口相位实验</a>。</div>
+</section>
+<section id="s8">
+<div class="sec-no">08 · 点评</div>
+<h2 class="sec">把这套设计搬到另一套集群之前</h2>
+<p>我会先量出三条分布，分别是每层可用的重叠时间、去重后的缺页数、最后一页回到 HBM 的时间。平均带宽高，仍可能在短稠密层或个别热点层等待。若模型本身不给出最终的早期选择，存储层单独加速也无法消除第二遍索引。</p>
+<h3>作者的硬件建议</h3>
+<p>离散 GPU 从主存和 SSD 阵列取数都要经过 PCIe。单次访问主存更快，但在有足够独立读、盘数和通道时，两种路径可能受相同的窄链路限制。作者据此讨论如何补足 SSD 的通道数。</p>
+<figure class="fig" id="fig18">
+<img src="figs/fig18.png" alt="图18。左侧 8 块 ×4 盘共占 32 条通道，8 个 ×16 GPU 接口共有 128 条。右侧设想每张配对网卡下接 4 块盘，单机最多 32 块。">
+<figcaption>
+<b>Figure 18:</b> <span lang="en">SSD attachment in an eight-GPU server. (a) Host-attached SSDs and GPUs occupy separate PCIe branches. (b) The proposed layout connects SSDs to the paired NIC’s PCIe switch. Orange links trace the peer path to the GPU.</span>
+<span class="zh">左侧 8 块 ×4 盘共占 32 条通道，8 个 ×16 GPU 接口共有 128 条。右侧设想每张配对网卡下接 4 块盘，单机最多 32 块。</span>
+<span class="pgref">报告 p.29</span>
+</figcaption>
+</figure>
+<div class="note">图 18b 是拓扑提案。本文端到端实验的 32 块 SSD 分布在 4 个节点上。类似地，图 1 的 PB 级描述是目标容量，服务实验测到的最高并发为 1,920 个会话。</div>
+<div class="tbl-wrap"><table class="data wrap"><caption>技术来源一览（本页整理）</caption><thead><tr><th>组件</th><th>论文引用的工作</th><th>本文如何使用或改动</th></tr></thead><tbody><tr><td>学会选块</td><td>MSA (Lai et al., 2026b), MSA2 (Lai et al., 2026a)</td><td>沿用 MSA2 的两层前瞻与池化，按选块时刻划定读盘窗口。</td></tr><tr><td>预取</td><td>Janus (He et al., 2026)</td><td>让适配后的模型直接使用早期结果，去除再索引与纠错读。</td></tr><tr><td>热缓存</td><td>HiSparse (Xie et al., 2026a), ECHO (Liu et al., 2026a)</td><td>历史进入 SSD 池，GPU 统一规划槽位，用预填充尾部选块预热。</td></tr><tr><td>GPU 发起 I/O</td><td>BaM (Qureshi et al., 2023), CoPilotIO (Chen et al., 2026a)</td><td>扩展到跨节点 NVMe 队列，分开提交和完成。</td></tr></tbody></table></div>
+<p class="muted">引用沿用论文行内标注，未逐条独立核对上游文献。</p>
+<h3>未披露或值得补测的场景</h3>
+<p>将服务回放从闭环改为固定到达率的开环负载，同时统计排队时间、首 token 延迟和逐请求 P99。这样能检验超载时尾延迟的变化。</p>
+<p>在相同的共享与路由策略下对比跨节点 DRAM 池和 SSD 池。文中的 DRAM 变体按节点独立管理，介质差别与负载均衡收益仍有交叠。</p>
+<p>延长运行时间，记录每盘写入量、写放大、能耗，以及故障恢复期间的可用吞吐。尤其要判断预热传输和持续写回对全周期成本的影响。</p>
+<p>让草稿模型真实采样，在不同接受率与工具等待分布下复测每步选块并集和任务成功率。固定接受过程便于公平比较调度，但真实生成会改变请求轨迹。</p>
+</section>
+<section id="s9">
+<div class="sec-no">09 · 术语</div>
+<h2 class="sec">术语速查</h2>
+<div class="tbl-wrap"><table class="data wrap"><caption>缩写与本文用法</caption><thead><tr><th>缩写</th><th>全称</th><th>在本文中的含义</th></tr></thead><tbody>
+<tr><td>KV</td><td>Key / Value</td><td>历史 token 的键和值，主分支用来匹配和汇总信息。</td></tr>
+<tr><td>HBM</td><td>High-Bandwidth Memory</td><td>GPU 上保存索引、热块及工作缓冲区的高带宽显存。</td></tr>
+<tr><td>MoE</td><td>Mixture of Experts</td><td>按 token 路由到专家的计算模块。跨卡通信时能并发索引。</td></tr>
+<tr><td>LRU</td><td>Least Recently Used</td><td>优先淘汰最近最少使用的缓存项，本文按规划顺序维护精确次序。</td></tr>
+<tr><td>RDMA</td><td>Remote Direct Memory Access</td><td>网卡直接访问已注册的远端内存区域。</td></tr>
+<tr><td>NVMe</td><td>Non-Volatile Memory Express</td><td>基于队列的存储接口。</td></tr>
+<tr><td>SQ / CQ</td><td>Submission / Completion Queue</td><td>分别发布读写命令和返回完成状态。</td></tr>
+<tr><td>FUA</td><td>Force Unit Access</td><td>写入要求数据持久化后再报告完成。</td></tr>
+<tr><td>MIOPS</td><td>Million I/O operations per second</td><td>每秒百万次 I/O。图 3 统一折算为 4 KiB 操作。</td></tr>
+<tr><td>TPOT</td><td>Time Per Output Token</td><td>每输出一个 token 的耗时，图 13 对请求取百分位。</td></tr>
+<tr><td>PPL</td><td>Perplexity</td><td>衡量预测序列的难度。接近的均值可能掩盖检索任务差异。</td></tr>
+<tr><td>SFT</td><td>Supervised Fine-Tuning</td><td>按示例监督训练。表 6 中各变体使用同一配方。</td></tr>
+</tbody></table></div>
+</section>
+</main>
+<button class="back-top" id="backTop" aria-label="回到顶部">↑</button>
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="图表预览">
+  <button class="lb-close" id="lbClose" aria-label="关闭">×</button>
+  <img id="lbImg" alt="">
+  <div class="lb-cap" id="lbCap"></div>
+</div>
+<footer><div class="wrap">
+<p><a href="../../index.html">合集首页</a>　·　<a href="../../efficient-inference/minimax-m4/index.html">MiniMax-M4</a>　·　<a href="../../attention-kv-cache/msa2/index.html">MSA2</a>　·　<a href="https://github.com/MiniMax-AI/MFlashKV/blob/main/docs/MFlashKV-MiniMax.pdf">原文 PDF</a></p>
+<p>本页 18 图、6 表均以 300 DPI 从原文高清提取，保持原始比例。原图表版权归作者及权利人所有。</p></div></footer>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js" integrity="sha384-cMkvdD8LoxVzGF/RPUKAcvmm49FQ0oxwDF3BGKtDXcEc+T1b2N+teh/OJfpU0jr6" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js" integrity="sha384-hCXGrW6PitJEwbkoStFjeJxv+fSOOQKOPbJxSfM6G5sWZjAyWhXiTIIAmQqnlLlh" crossorigin="anonymous" onload="renderMathInElement(document.body, {delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],throwOnError:false});"></script>
+<script>
+(function(){
+  // 深色模式:记忆偏好,默认跟随系统
+  var KEY = 'pr-theme';
+  function apply(t){
+    document.documentElement.setAttribute('data-theme', t);
+    try{ localStorage.setItem(KEY, t); }catch(e){}
+  }
+  var saved = null;
+  try{ saved = localStorage.getItem(KEY); }catch(e){}
+  if (!saved) saved = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  apply(saved);
+  document.querySelector('.theme-toggle').addEventListener('click', function(){
+    var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    apply(cur);
+  });
+
+  // lightbox:点击图片查看原图
+  var lb = document.getElementById('lightbox'), lbImg = document.getElementById('lbImg'), lbCap = document.getElementById('lbCap');
+  var opener;
+  function openLb(img){
+    opener=img;
+    lbImg.src = img.currentSrc || img.src;
+    lbImg.alt = img.alt || '';
+    var cap = img.closest('figure');
+    lbCap.textContent = cap ? cap.querySelector('figcaption .zh, figcaption .ex').innerText.replace(/\s+/g, ' ').trim() : '';
+    lb.classList.add('open');
+    document.getElementById('lbClose').focus({preventScroll:true});
+    document.body.style.overflow = 'hidden';
+  }
+  function closeLb(){
+    if(!lb.classList.contains('open')) return;
+    lb.classList.remove('open','full'); document.body.style.overflow = '';
+    if(opener) opener.focus({preventScroll:true});
+  }
+  lbImg.addEventListener('click',function(e){
+    var rect=lbImg.getBoundingClientRect(), fx=(e.clientX-rect.left)/rect.width, fy=(e.clientY-rect.top)/rect.height;
+    if(lb.classList.toggle('full')){
+      lb.scrollLeft=lbImg.offsetLeft+lbImg.offsetWidth*fx-lb.clientWidth/2;
+      lb.scrollTop=lbImg.offsetTop+lbImg.offsetHeight*fy-lb.clientHeight/2;
+    }
+  });
+  lb.addEventListener('keydown',function(e){
+    if(e.key==='Tab'){e.preventDefault();document.getElementById('lbClose').focus();}
+  });
+  document.querySelectorAll('figure.fig img').forEach(function(img){
+    img.tabIndex=0; img.setAttribute('role','button');
+    img.addEventListener('keydown',function(e){
+      if(e.key==='Enter'||e.key===' '){e.preventDefault();openLb(img);}
+    });
+    img.addEventListener('click', function(){ openLb(img); });
+  });
+  document.getElementById('lbClose').addEventListener('click', closeLb);
+  lb.addEventListener('click', function(e){ if (e.target === lb) closeLb(); });
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape') closeLb(); });
+
+  // 回到顶部
+  var bt = document.getElementById('backTop');
+  window.addEventListener('scroll', function(){
+    if (window.scrollY > 500) bt.classList.add('show'); else bt.classList.remove('show');
+  });
+  bt.addEventListener('click', function(){ window.scrollTo({top:0, behavior:'smooth'}); });
+
+  // 阅读进度条 + 窄屏章节条自动跟随当前小节
+  var pr = document.getElementById('readProgress');
+  var bar = document.querySelector('.topbar .linkbar');
+  var jumpLinks = bar ? [].slice.call(bar.querySelectorAll('a')) : [];
+  function syncProgress(){
+    var h = document.documentElement.scrollHeight - window.innerHeight;
+    var y = window.scrollY || document.documentElement.scrollTop;
+    if (pr) pr.style.transform = 'scaleX(' + (h > 0 ? Math.min(1, Math.max(0, y / h)) : 0) + ')';
+    if (!jumpLinks.length) return;
+    // 高亮当前小节对应 chip
+    var active = null;
+    for (var i = 0; i < jumpLinks.length; i++){
+      var t = document.getElementById(jumpLinks[i].getAttribute('href').slice(1));
+      if (t && t.getBoundingClientRect().top <= 122) active = jumpLinks[i];
+    }
+    document.querySelectorAll('.links .jump').forEach(function(a){
+      if(active && a.hash===active.hash) a.setAttribute('aria-current','location');
+      else a.removeAttribute('aria-current');
+    });
+    for (var j = 0; j < jumpLinks.length; j++){
+      if (jumpLinks[j] === active){
+        jumpLinks[j].style.color = 'var(--accent)';
+        jumpLinks[j].style.borderColor = 'var(--accent)';
+        // 让当前 chip 滚入可视区(仅窄屏条内部滚动,不影响页面)
+        if (active.offsetLeft < bar.scrollLeft ||
+            active.offsetLeft + active.offsetWidth > bar.scrollLeft + bar.clientWidth){
+          bar.scrollLeft = Math.max(0, active.offsetLeft - 16);
+        }
+      } else {
+        jumpLinks[j].style.color = '';
+        jumpLinks[j].style.borderColor = '';
+      }
+    }
+  }
+  var ticking = false;
+  window.addEventListener('scroll', function(){
+    if (!ticking){
+      ticking = true;
+      (window.requestAnimationFrame || setTimeout)(function(){ syncProgress(); ticking = false; });
+    }
+  }, {passive:true});
+  window.addEventListener('resize', syncProgress);
+  syncProgress();
+  document.querySelectorAll('.trial').forEach(function(group){
+    var choices=group.querySelectorAll('button'), results=group.querySelectorAll('.result');
+    function choose(i){
+      choices.forEach(function(btn,j){btn.setAttribute('aria-pressed',String(i===j));results[j].hidden=i!==j;});
+    }
+    choices.forEach(function(b,i){b.addEventListener('click',function(){choose(i);});});
+    choose(0);
+  });
+  document.querySelector('.lang-toggle').addEventListener('click',function(){
+    var section=document.querySelector('.links .jump[aria-current]');
+    if(section) this.hash=section.hash;
+  });
+})();
+</script>
+
+</body>
+</html>
