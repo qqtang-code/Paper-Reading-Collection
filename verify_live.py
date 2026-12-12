@@ -16,6 +16,7 @@ PAGES = [
     "/attention-kv-cache/hysparse2/",
     "/attention-kv-cache/hysparse2/en.html",
     "/attention-kv-cache/cowindow-attention/",
+    "/attention-kv-cache/cowindow-attention/CoWindow-Attention论文精读_HTML.html",
     "/attention-kv-cache/cowindow-attention/en.html",
     "/attention-kv-cache/pisa/",
     "/attention-kv-cache/pisa/en.html",
@@ -25,6 +26,7 @@ PAGES = [
     "/attention-kv-cache/prism-attention/",
     "/attention-kv-cache/prism-attention/en.html",
     "/attention-kv-cache/dosa/",
+    "/attention-kv-cache/dosa/DoSA论文精读_HTML.html",
     "/attention-kv-cache/dosa/en.html",
     "/attention-kv-cache/msa2/",
     "/attention-kv-cache/msa2/en.html",
@@ -116,3 +118,5 @@ for p in REDIRECTS:
     else:
         print(f"OK  {code} {p:70s} redirect-stub")
 print(f"=== TOTAL requests={total}, failures={fail} ===")
+if fail:
+    raise SystemExit(1)
