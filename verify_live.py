@@ -49,6 +49,8 @@ PAGES = [
     "/efficient-inference/ainfer-pd/en.html",
     "/efficient-inference/mflashkv/",
     "/efficient-inference/mflashkv/en.html",
+    "/efficient-inference/pd-next/",
+    "/efficient-inference/pd-next/en.html",
     "/benchmarks/mmlongembed/",
     "/benchmarks/mmlongembed/en.html",
     "/benchmarks/longharness/",

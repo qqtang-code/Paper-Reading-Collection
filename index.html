@@ -162,8 +162,8 @@
       <span class="i18n-en">Paper Reading Collection</span>
     </h1>
     <div class="subtitle">
-      <span class="i18n-zh">每篇都配有<strong>中文精读版</strong>与<strong>英文版</strong>，其中 12 篇提供完整英译，9 篇提供英文速读。原文图表以 300 DPI 嵌入对应段落，配有逐图解读、术语速查与编者点评。</span>
-      <span class="i18n-en">Each paper has a <strong>Chinese deep-read</strong> and an <strong>English edition</strong>. Twelve have full English translations and nine have shorter guides. The notes place each 300 DPI figure and table alongside the explanation and include a glossary and commentary.</span>
+      <span class="i18n-zh">每篇都配有<strong>中文精读版</strong>与<strong>英文版</strong>，其中 12 篇提供完整英译，10 篇提供英文速读。图表以 300 DPI 嵌入或链接到原文对应页，配有逐图解读、术语速查与编者点评。</span>
+      <span class="i18n-en">Each paper has a <strong>Chinese deep-read</strong> and an <strong>English edition</strong>. Twelve have full English translations and ten have shorter guides. The notes include 300 DPI images or links to the corresponding PDF pages and include a glossary and commentary.</span>
     </div>
     <div>
       <span class="pill"><span class="i18n-zh">图文配合</span><span class="i18n-en">Illustrated</span></span>
@@ -174,7 +174,7 @@
       <span class="pill"><span class="i18n-zh">中英双语</span><span class="i18n-en">中文 · English</span></span>
     </div>
     <div class="stats">
-      <div class="s"><span class="i18n-zh">论文 <b>21</b> 篇</span><span class="i18n-en"><b>21</b> papers</span></div>
+      <div class="s"><span class="i18n-zh">论文 <b>22</b> 篇</span><span class="i18n-en"><b>22</b> papers</span></div>
       <div class="s"><span class="i18n-zh">图表 <b>239</b> 图 + <b>147</b> 表</span><span class="i18n-en"><b>239</b> figures + <b>147</b> tables</span></div>
       <div class="s"><span class="i18n-zh">分类 <b>3</b> 大类</span><span class="i18n-en"><b>3</b> categories</span></div>
       <div class="s"><span class="i18n-zh">语言 <b>中 / EN</b></span><span class="i18n-en">Languages <b>ZH / EN</b></span></div>
@@ -187,12 +187,12 @@
 <section id="matrix">
   <div class="sec-no">How to read the collection</div>
   <h2 class="sec">
-    <span class="i18n-zh">21 篇论文的机制对照</span>
-    <span class="i18n-en">Comparing mechanisms across 21 papers</span>
+    <span class="i18n-zh">22 篇论文的机制对照</span>
+    <span class="i18n-en">Comparing mechanisms across 22 papers</span>
   </h2>
   <p class="axis">
-    <span class="i18n-zh">分类只用一个轴——<b>这项工作在「哪一层」把钱省下来</b>:注意力层内部的可见键集合(①–⑩)、模型权重与系统栈(⑪–⑲)、度量而非优化(⑳–㉑)。把「省什么、谁来决定、要不要训练」三件事横向排开,就是下面这张表。</span>
-    <span class="i18n-en">One axis decides the categories — <b>which layer the saving happens in</b>: the visible key set inside the attention layer (①–⑩), the model weights and the system stack (⑪–⑲), or measurement rather than optimization (⑳–㉑). Laying out "what is saved, who decides, does it need training" side by side gives the table below.</span>
+    <span class="i18n-zh">分类只用一个轴——<b>这项工作在「哪一层」把钱省下来</b>:注意力层内部的可见键集合(①–⑩)、模型权重与系统栈(⑪–⑳)、度量而非优化(㉑–㉒)。把「省什么、谁来决定、要不要训练」三件事横向排开,就是下面这张表。</span>
+    <span class="i18n-en">One axis decides the categories — <b>which layer the saving happens in</b>: the visible key set inside the attention layer (①–⑩), the model weights and the system stack (⑪–⑳), or measurement rather than optimization (㉑–㉒). Laying out "what is saved, who decides, does it need training" side by side gives the table below.</span>
   </p>
   <div class="matrix-wrap">
   <table class="matrix">
@@ -361,6 +361,14 @@
       </tr>
       <tr>
         <td class="num">20</td>
+        <td class="pap"><a class="i18n-zh" href="efficient-inference/pd-next/">PD Next</a><a class="i18n-en" href="efficient-inference/pd-next/en.html">PD Next</a></td>
+        <td><span class="i18n-zh">重复的专家权重与分散的 KV 空间</span><span class="i18n-en">Duplicated experts and stranded KV memory</span></td>
+        <td><span class="i18n-zh">独立运行 P、D 注意力，共享专家与 KV，提前通知预填充让出 GPU</span><span class="i18n-en">Separate attention, pool KV across all GPUs and preempt shared experts ahead of decode</span></td>
+        <td><span class="i18n-zh">无需重新训练模型</span><span class="i18n-en">No model retraining</span></td>
+        <td><span class="i18n-zh">GLM-5.3 在 AgentX 严格档的输出吞吐为缓存感知 1P1D 的 1.73×</span><span class="i18n-en">1.73× the output throughput of cache-aware 1P1D on GLM-5.3 under the strict AgentX target</span></td>
+      </tr>
+      <tr>
+        <td class="num">21</td>
         <td class="pap"><a href="benchmarks/mmlongembed/">MMLongEmbed</a></td>
         <td><span class="i18n-zh">—(度量,不优化)</span><span class="i18n-en">— (measures, does not optimize)</span></td>
         <td><span class="i18n-zh">基准构建:4 任务 / 8 数据集 / 8,460 查询 / 11 模型</span><span class="i18n-en">Benchmark construction: 4 tasks / 8 datasets / 8,460 queries / 11 models</span></td>
@@ -368,7 +376,7 @@
         <td><span class="i18n-zh">现役模型靠表面特征匹配"作弊";细粒度保持随长度衰退</span><span class="i18n-en">Current models "cheat" via surface matching; fine-grained retention decays with length</span></td>
       </tr>
       <tr>
-        <td class="num">21</td>
+        <td class="num">22</td>
         <td class="pap"><a href="benchmarks/longharness/">LongHarness Bench</a></td>
         <td><span class="i18n-zh">—(度量,不优化)</span><span class="i18n-en">— (measures, does not optimize)</span></td>
         <td><span class="i18n-zh">基准构建:4 任务 × 5 模型 × 5 配置,同时测准确率与成本</span><span class="i18n-en">Benchmark construction: 4 tasks × 5 models × 5 configurations, measuring accuracy and cost together</span></td>
@@ -602,8 +610,8 @@
     <span class="i18n-en">⚡ Efficient Inference &amp; Deployment</span>
   </h2>
   <p class="axis">
-    <span class="i18n-zh">九篇论文涵盖架构与缓存压缩、低精度内核、边缘部署、模型扩容和分布式调度。配合 MiniMax-M4 报告阅读 <b>MFlashKV</b>，可以看出 MSA2 提前给出的块编号如何让 SSD 读取与模型计算重叠。</span>
-    <span class="i18n-en">These nine papers cover architecture, cache compression, low-precision kernels, edge deployment, model scaling and distributed scheduling. Read <b>MFlashKV</b> alongside MiniMax-M4 to see how early block selection in MSA2 lets SSD reads overlap with model computation.</span>
+    <span class="i18n-zh">十篇论文涵盖架构与缓存压缩、低精度内核、边缘部署、模型扩容和分布式调度。配合 MiniMax-M4 报告阅读 <b>MFlashKV</b>，可以看出 MSA2 提前给出的块编号如何让 SSD 读取与模型计算重叠。</span>
+    <span class="i18n-en">These ten papers cover architecture, cache compression, low-precision kernels, edge deployment, model scaling and distributed scheduling. Read <b>MFlashKV</b> alongside MiniMax-M4 to see how early block selection in MSA2 lets SSD reads overlap with model computation.</span>
   </p>
   <div class="cards">
 
@@ -787,6 +795,16 @@
       </div>
     </div>
 
+    <div class="pcard">
+      <span class="cat">MoE · KV Pool · CUDA Graph · AgentX</span>
+      <h3><a class="i18n-zh" href="efficient-inference/pd-next/">⑳ PD Next<br>怎样让专家卡的空闲显存接住长会话？</a>
+        <a class="i18n-en" href="efficient-inference/pd-next/en.html">⑳ PD Next<br>Using spare expert memory for long conversations</a></h3>
+      <p class="one"><span class="i18n-zh">解码卡已经放不下新会话，专家卡上却还有空间。PD Next 让八张 GPU 共享历史页，在解码前提前暂停预填充。在 GLM-5.3 的 AgentX 回放中，达标峰值输出吞吐达到缓存感知 1P1D 的 <b>1.73 倍</b>。</span>
+        <span class="i18n-en">Decode can run out of room while expert GPUs still have free memory. PD Next pools KV across eight GPUs and pauses prefill ahead of decode. On GLM-5.3 AgentX replay, peak output under the strict latency target reached <b>1.73×</b> that of cache-aware 1P1D.</span></p>
+      <div class="meta"><span>2026-12</span><span class="i18n-zh">原文导读 · 21 图 9 表 1 算法</span><span class="i18n-en">Guide to 21 figures, 9 tables and 1 algorithm</span><a href="https://arxiv.org/abs/2612.26609v1">arXiv</a></div>
+      <div class="go"><a class="i18n-zh" href="efficient-inference/pd-next/">开始阅读 →</a><a class="i18n-en" href="efficient-inference/pd-next/en.html">Read in English →</a></div>
+    </div>
+
   </div>
 </section>
 
@@ -805,8 +823,8 @@
     <div class="pcard">
       <span class="cat"><span class="i18n-zh">多模态 · 嵌入模型 · 长上下文</span><span class="i18n-en">Multimodal · Embeddings · Long Context</span></span>
       <h3>
-        <a class="i18n-zh" href="benchmarks/mmlongembed/">⑳ MMLongEmbed<br><span style="font-size:14px; font-weight:600; color:var(--muted)">长上下文场景下的多模态嵌入模型基准</span></a>
-        <a class="i18n-en" href="benchmarks/mmlongembed/en.html">⑳ MMLongEmbed<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Benchmarking Multimodal Embedding Models in Long-Context Scenarios</span></a>
+        <a class="i18n-zh" href="benchmarks/mmlongembed/">㉑ MMLongEmbed<br><span style="font-size:14px; font-weight:600; color:var(--muted)">长上下文场景下的多模态嵌入模型基准</span></a>
+        <a class="i18n-en" href="benchmarks/mmlongembed/en.html">㉑ MMLongEmbed<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Benchmarking Multimodal Embedding Models in Long-Context Scenarios</span></a>
       </h3>
       <p class="one">
         <span class="i18n-zh">首个专门评测多模态嵌入模型长上下文能力的基准:<b>4 个检索任务、8 个数据集、8,460 个查询、11 个模型</b>。核心发现:现役模型靠表面特征匹配"作弊",细粒度信息保持随长度衰退——"窗口大"≠"读得懂"。</span>
@@ -825,8 +843,8 @@
     <div class="pcard">
       <span class="cat"><span class="i18n-zh">Agent Harness · 长上下文推理 · 准确率–成本权衡</span><span class="i18n-en">Agent Harness · Long-Context Reasoning · Accuracy–Cost Trade-offs</span></span>
       <h3>
-        <a class="i18n-zh" href="benchmarks/longharness/">㉑ LongHarness Bench<br><span style="font-size:14px; font-weight:600; color:var(--muted)">压力测试长上下文推理的语言模型 harness</span></a>
-        <a class="i18n-en" href="benchmarks/longharness/en.html">㉑ LongHarness Bench<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Stress-Testing Language Model Harnesses for Long-Context Reasoning</span></a>
+        <a class="i18n-zh" href="benchmarks/longharness/">㉒ LongHarness Bench<br><span style="font-size:14px; font-weight:600; color:var(--muted)">压力测试长上下文推理的语言模型 harness</span></a>
+        <a class="i18n-en" href="benchmarks/longharness/en.html">㉒ LongHarness Bench<br><span style="font-size:14px; font-weight:600; color:var(--muted)">Stress-Testing Language Model Harnesses for Long-Context Reasoning</span></a>
       </h3>
       <p class="one">
         <span class="i18n-zh">第一个把 <b>harness 本身</b>当评测对象的基准:<b>4 个信息密集任务 × 5 模型 × 5 配置</b>,同时测准确率与成本。最好的配置只到 <b>68%</b>;同等准确率成本可差 <b>12.4 倍</b>;「多推理」既不必要也不充分(RLM 92% 要 $7.23,mini-swe-agent 100% 只要 $0.583)。</span>
