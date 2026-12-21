@@ -2,7 +2,7 @@
 
 我的论文中文精读页合集。每篇论文一个**图文配合**的单文件 HTML 精读页:图表以 **300 DPI 高清 PNG** 内嵌或链接至论文对应页,配中文逐点解读,支持深色模式、点击看原图、KaTeX 公式渲染、打印友好。
 
-论文 <b>22</b> 篇 · 图表 <b>239</b> 图 + <b>147</b> 表 · 3 个分类 · 中 / EN
+论文 <b>22</b> 篇 · 图表 <b>260</b> 图 + <b>156</b> 表 · 3 个分类 · 中 / EN
 
 > 🌐 **Bilingual · 中英双语**:每篇论文均提供**中文精读版 + 英文版**——十二篇论文(Declarative Attention、DeepSeek-V4.1-Flash、CoWindow Attention、HySparse2、KSA V2、Prism Attention、KITE/SST、DoSA、LongHarness Bench、Revisiting Pipeline Parallelism、MSA2、MFlashKV)为**完整英译**(`en.html`),其余十篇为**英文速读版**(完整论证摘要 + 逐图表索引 + 英文导读)。门户页右上角一键切换 中/EN,首次访问跟随浏览器语言,切换后偏好会被记住。
 >
@@ -55,7 +55,7 @@
 | 17 | **MiniMax-M4** — Scaling Model Intelligence Under Compute Constraints | [高效推理](efficient-inference/) | MSA2 · Shared-KV MQA · MFlashKV · AFD · Fast MegaEngine · DSpark | [中](efficient-inference/minimax-m4/) · [EN 速读](efficient-inference/minimax-m4/en.html) | 2026-12 | 31 图 3 表 | MiniMax 技术报告 |
 | 18 | **AInfer-PD** — Communication-Safe In-Place Prefill–Decode Multiplexing for Distributed MoE Rollouts | [高效推理](efficient-inference/) | Agentic RL · Distributed MoE · In-place P/D · Collective Ordering · DeepEP | [中](efficient-inference/ainfer-pd/) · [EN 速读](efficient-inference/ainfer-pd/en.html) | 2026-11 | 10 图 6 表 | [arXiv:2609.00993](https://arxiv.org/abs/2609.00993) |
 | 19 | **MFlashKV** — LLM Model and Storage Infrastructure Co-Design for High-Performance Sparse Attention Serving | [高效推理](efficient-inference/) | KV 卸载 · HBM 与 SSD · 预取 · GPU 异步 I/O | [中](efficient-inference/mflashkv/) · [EN 完整版](efficient-inference/mflashkv/en.html) | 2026-12 | 18 图 6 表 | [MiniMax PDF](https://github.com/MiniMax-AI/MFlashKV/blob/main/docs/MFlashKV-MiniMax.pdf) |
-| 20 | **PD Next** — Reconciling Prefill and Decode for High-Goodput Sparse-Attention MoE Serving | [高效推理](efficient-inference/) | MoE · 统一 KV 池 · 前瞻抢占 | [中](efficient-inference/pd-next/) · [EN 速读](efficient-inference/pd-next/en.html) | 2026-12 | 21 图 9 表（原文链接） | [arXiv:2612.26609](https://arxiv.org/abs/2612.26609v1) |
+| 20 | **PD Next** — Reconciling Prefill and Decode for High-Goodput Sparse-Attention MoE Serving | [高效推理](efficient-inference/) | MoE · 统一 KV 池 · 前瞻抢占 | [中](efficient-inference/pd-next/) · [EN 速读](efficient-inference/pd-next/en.html) | 2026-12 | 21 图 9 表 | [arXiv:2612.26609](https://arxiv.org/abs/2612.26609v1) |
 | 21 | **MMLongEmbed** — 长上下文场景下的多模态嵌入模型基准 | [评测基准](benchmarks/) | 多模态 · 嵌入模型 · 长上下文 · Benchmark | [中](benchmarks/mmlongembed/) · [EN 速读](benchmarks/mmlongembed/en.html) | 2026-08 | 6 图 16 表 | [GitHub](https://github.com/AmamiSora1228/MMLongEmbed) |
 | 22 | **LongHarness Bench** — Stress-Testing Language Model Harnesses for Long-Context Reasoning | [评测基准](benchmarks/) | Agent Harness · 长上下文推理 · 准确率–成本权衡 | [中](benchmarks/longharness/) · [EN 完整版](benchmarks/longharness/en.html) | 2026-09 | 4 图 6 表 | [arXiv:2609.38137](https://arxiv.org/abs/2609.38137) |
 
@@ -118,7 +118,7 @@ Paper-Reading-Collection/
 │   ├── minimax-m4/              ← MiniMax-M4 技术报告(31 图 3 表)
 │   ├── ainfer-pd/               ← arXiv:2609.00993 AInfer-PD(10 图 6 表)
 │   ├── mflashkv/                ← MFlashKV(18 图 6 表)
-│   └── pd-next/                 ← PD Next(21 图 9 表 1 算法原文导读)★ 最新
+│   └── pd-next/                 ← PD Next(21 图 9 表 1 算法)★ 最新
 └── benchmarks/                  ← 分类三:评测基准(2 篇)
     ├── mmlongembed/             ← 多模态长上下文嵌入基准(6 图 16 表)
     └── longharness/             ← arXiv:2609.38137 LongHarness Bench(4 图 6 表)

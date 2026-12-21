@@ -89,6 +89,11 @@ def check_page(p):
     imgs = sorted(set(re.findall(r'src="(figs/[^"]+)"', body.decode("utf-8", "ignore"))))
     d = p.rsplit("/", 1)[0] + "/" if p.endswith(".html") else p
     bad = []
+    if p in ("/efficient-inference/pd-next/", "/efficient-inference/pd-next/en.html"):
+        expected = ({f"figs/fig{i}.png" for i in range(1, 22)}
+                    | {f"figs/table{i}.png" for i in range(1, 10)}
+                    | {"figs/algo1.png", "figs/limits.svg"})
+        bad.extend((item, "missing from HTML") for item in sorted(expected - set(imgs)))
     for im in imgs:
         try:
             icode, _ = get(BASE + urllib.parse.quote(d + im))
